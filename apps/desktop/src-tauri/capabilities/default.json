@@ -1,0 +1,14 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "default",
+  "description": "본 창과 메일 보기 창(read-*)",
+  "windows": ["main", "read-*", "compose-*"],
+  "permissions": [
+    "core:default",
+    "core:webview:allow-create-webview-window",
+    "core:window:allow-set-focus",
+    "core:window:allow-close",
+    "opener:default",
+    "notification:default"
+  ]
+}

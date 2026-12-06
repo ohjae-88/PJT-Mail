@@ -1,0 +1,22 @@
+[workspace]
+resolver = "2"
+members = ["crates/mail-core", "crates/mail-sync", "crates/mail-agent", "apps/desktop/src-tauri"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "UNLICENSED"
+publish = false
+
+[workspace.dependencies]
+mail-core = { path = "crates/mail-core" }
+mail-sync = { path = "crates/mail-sync" }
+mail-agent = { path = "crates/mail-agent" }
+
+# 배포 빌드 크기 최적화 (https://tauri.app/concept/size/)
+[profile.release]
+codegen-units = 1
+lto = true
+opt-level = 3
+panic = "abort"
+strip = true

@@ -1,0 +1,15 @@
+target/
+node_modules/
+dist/
+.DS_Store
+*.db
+*.db-wal
+*.db-shm
+.env
+.env.*
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm
+.claude/
+build/
+.svelte-kit/

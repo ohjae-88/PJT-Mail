@@ -1,0 +1,241 @@
+<!DOCTYPE html>
+<html lang="ko" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Keystone 디자인 견본</title>
+<script>
+  // 주소 끝에 ?dark 를 붙이면 어두운 화면. 없으면 밝은 화면.
+  document.documentElement.dataset.theme = /[?&]dark\b/.test(location.search) ? 'dark' : 'light';
+</script>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
+<link rel="stylesheet" href="theme.css">
+<style>
+  /* 견본 화면 배치용(디자인 규칙 아님) */
+  .sw-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; }
+  .sw { border: 1px solid var(--line); border-radius: var(--r); overflow: hidden; background: var(--sheet); }
+  .sw i { display: block; height: 44px; border-bottom: 1px solid var(--line); }
+  .sw div { padding: 6px 10px; font-size: var(--fs-sm); }
+  .sw code { color: var(--ink-soft); font-size: var(--fs-tiny); }
+  .sec-title { font-size: var(--fs-tiny); color: var(--faint); letter-spacing: .04em; margin: 28px 0 10px; padding-bottom: 6px; border-bottom: 1px solid var(--line); }
+  .row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .cols { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+  @media (max-width: 900px) { .cols { grid-template-columns: 1fr; } }
+  .type-row { display: flex; align-items: baseline; gap: 16px; padding: 4px 0; }
+  .type-row code { width: 90px; color: var(--ink-soft); font-size: var(--fs-sm); }
+  .modal-demo { position: relative; display: grid; place-items: center; padding: 24px; background: rgba(0,0,0,.25); border-radius: var(--r); }
+</style>
+</head>
+<body>
+
+<header class="topbar">
+  <span class="brand">상표 자리</span>
+  <nav class="menu">
+    <a href="#" class="on">대장</a>
+    <a href="#">결재</a>
+    <a href="#">자금</a>
+    <a href="#">관리</a>
+  </nav>
+  <span class="spacer"></span>
+  <button class="place-btn"><b>번영 현장</b><span class="faint">▾</span></button>
+  <button class="icon-btn" title="알림"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-3px"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg><span class="count">3</span></button>
+  <button class="btn btn-text" id="flip">화면: 어둡게 보기</button>
+</header>
+
+<main class="main">
+  <div class="page-head">
+    <h1>디자인 견본</h1>
+    <span class="sub">theme.css의 공용 모양을 한 화면에 모았다 · 주소 끝에 ?dark</span>
+    <span class="spacer"></span>
+    <button class="btn">엑셀로 내보내기</button>
+    <button class="btn btn-primary">새로 쓰기</button>
+    <button class="btn btn-danger btn-far">지우기</button>
+  </div>
+
+  <div class="band">안내: 이 화면은 견본입니다. 위 오른쪽 단추로 밝게/어둡게를 바꿔 볼 수 있습니다.</div>
+
+  <!-- 색 -->
+  <div class="sec-title">회사 기본 5색</div>
+  <div class="sw-grid">
+    <div class="sw"><i style="background:var(--c-charcoal)"></i><div>차콜 <code>#1F1F1F</code></div></div>
+    <div class="sw"><i style="background:var(--c-gold)"></i><div>골드 <code>#C8A46A</code></div></div>
+    <div class="sw"><i style="background:var(--c-beige)"></i><div>웜 베이지 <code>#E9DCD8</code></div></div>
+    <div class="sw"><i style="background:var(--c-ivory)"></i><div>아이보리 <code>#F7F5F0</code></div></div>
+    <div class="sw"><i style="background:var(--c-stone)"></i><div>스톤 그레이 <code>#888888</code></div></div>
+  </div>
+
+  <div class="sec-title">쓰는 토큰(모드에 따라 값이 바뀜)</div>
+  <div class="sw-grid">
+    <div class="sw"><i style="background:var(--paper)"></i><div>화면 바탕 <code>--paper</code></div></div>
+    <div class="sw"><i style="background:var(--sheet)"></i><div>카드·표 <code>--sheet</code></div></div>
+    <div class="sw"><i style="background:var(--tint)"></i><div>표 머리 <code>--tint</code></div></div>
+    <div class="sw"><i style="background:var(--hover)"></i><div>올린 줄 <code>--hover</code></div></div>
+    <div class="sw"><i style="background:var(--raise)"></i><div>떠 있는 판 <code>--raise</code></div></div>
+    <div class="sw"><i style="background:var(--ink)"></i><div>본문 글자 <code>--ink</code></div></div>
+    <div class="sw"><i style="background:var(--ink-soft)"></i><div>보조 글자 <code>--ink-soft</code></div></div>
+    <div class="sw"><i style="background:var(--faint)"></i><div>흐린 글자 <code>--faint</code></div></div>
+    <div class="sw"><i style="background:var(--line)"></i><div>테두리 <code>--line</code></div></div>
+    <div class="sw"><i style="background:var(--control-line)"></i><div>입력칸 테두리 <code>--control-line</code></div></div>
+    <div class="sw"><i style="background:var(--gold)"></i><div>강조 <code>--gold</code></div></div>
+    <div class="sw"><i style="background:var(--gold-deep)"></i><div>골드 글자 <code>--gold-deep</code></div></div>
+    <div class="sw"><i style="background:var(--pick)"></i><div>고른 카드 <code>--pick</code></div></div>
+    <div class="sw"><i style="background:var(--fill)"></i><div>채운 바탕 <code>--fill</code></div></div>
+    <div class="sw"><i style="background:var(--seal)"></i><div>붉은색 <code>--seal</code></div></div>
+    <div class="sw"><i style="background:var(--sat)"></i><div>파랑 <code>--sat</code></div></div>
+    <div class="sw"><i style="background:var(--moss)"></i><div>녹색 <code>--moss</code></div></div>
+    <div class="sw"><i style="background:var(--caution-bg)"></i><div>주의 <code>--caution-bg</code></div></div>
+  </div>
+
+  <!-- 글자 -->
+  <div class="sec-title">글자 크기</div>
+  <div class="panel">
+    <div class="type-row"><code>--fs-2xl 24</code><span style="font-size:var(--fs-2xl);font-weight:700;letter-spacing:-.02em">큰 안내 화면 제목</span></div>
+    <div class="type-row"><code>--fs-xl 20</code><span style="font-size:var(--fs-xl);font-weight:700;letter-spacing:-.02em">화면 제목</span></div>
+    <div class="type-row"><code>--fs-lg 18</code><span style="font-size:var(--fs-lg);font-weight:700">서류 머리 제목</span></div>
+    <div class="type-row"><code>--fs-md 14</code><span style="font-size:var(--fs-md);font-weight:700">카드 제목 · 메뉴 · 탭</span></div>
+    <div class="type-row"><code>--fs 13</code><span>본문, 표, 입력칸, 단추 — 기본 크기</span></div>
+    <div class="type-row"><code>--fs-sm 12</code><span style="font-size:var(--fs-sm)" class="muted">보조 글, 표 머리, 칩, 딱지, 도움말</span></div>
+    <div class="type-row"><code>--fs-tiny 11</code><span style="font-size:var(--fs-tiny)" class="faint">구획 이름, 작은 배지 숫자(여기까지만)</span></div>
+    <div class="type-row"><code>.num</code><span class="num">1,265,000</span> <span class="num neg">−1,000</span> <span class="num pos">+52,300</span></div>
+  </div>
+
+  <!-- 단추 -->
+  <div class="sec-title">단추</div>
+  <div class="row">
+    <button class="btn btn-primary">지급 완료</button>
+    <button class="btn">엑셀로 내보내기</button>
+    <button class="btn" disabled>꺼진 단추</button>
+    <button class="btn btn-sm">작은 단추</button>
+    <button class="btn btn-text">글자 단추</button>
+    <button class="btn btn-text del">빼기</button>
+    <button class="btn btn-danger btn-far">완전히 지우기</button>
+  </div>
+  <p class="muted" style="font-size:var(--fs-sm)">주 단추는 화면마다 하나. 위험한 단추는 오른쪽 끝에 떼어 둔다. 줄 안 "빼기"는 올리면 붉은색.</p>
+
+  <!-- 입력칸 -->
+  <div class="sec-title">입력칸 · 입력 묶음</div>
+  <div class="cols">
+    <section class="group on">
+      <header><span class="no">1</span><b>기본 정보</b><span class="muted" style="font-size:var(--fs-sm)">지금 쓰는 묶음</span></header>
+      <div class="fields">
+        <div class="field"><label>거래처</label><input class="input" placeholder="이름으로 찾기"></div>
+        <div class="field"><label>금액</label><input class="input num" value="1,265,000"></div>
+        <div class="field error"><label>지급일</label><input class="input" value="2026-13-01"><span class="help">날짜가 맞지 않습니다.</span></div>
+        <div class="field"><label>구분</label><select class="select"><option>일반</option><option>대체</option></select></div>
+        <div class="field wide"><label>적요</label><textarea class="input">한 줄 전체를 쓰는 긴 칸</textarea><span class="help">200자까지 적을 수 있습니다.</span></div>
+      </div>
+    </section>
+    <section class="group">
+      <header><span class="no">2</span><b>첨부</b></header>
+      <div class="fields">
+        <div class="field wide"><label>증빙 파일</label><input class="input" placeholder="파일을 끌어다 놓기"></div>
+      </div>
+    </section>
+  </div>
+
+  <!-- 카드 -->
+  <div class="sec-title">카드 · 숫자 카드 · 알림 띠</div>
+  <div class="stat-row">
+    <div class="stat"><span>통장 잔액</span><b>3,482,150,000</b><span>계좌 41개</span></div>
+    <div class="stat"><span>이번 달 출금</span><b class="neg">−128,400,000</b><span>212건</span></div>
+    <div class="stat"><span>이번 달 입금</span><b class="pos">+96,000,000</b><span>87건</span></div>
+  </div>
+  <div class="cols">
+    <div class="card"><header><span>결재</span><span class="muted" style="font-weight:400;font-size:var(--fs)">2명 남음</span></header>그림자 없이 선 1px, 둥글기 8px.</div>
+    <div class="row" style="align-items:stretch">
+      <button class="card-pick" style="flex:1"><b>본사</b><span class="muted" style="font-size:var(--fs-sm)">누르는 카드</span></button>
+      <button class="card-pick on" style="flex:1"><b>번영 현장</b><span class="muted" style="font-size:var(--fs-sm)">고른 카드</span></button>
+    </div>
+  </div>
+  <div style="margin-top:12px">
+    <div class="band">안내 띠: 새 판이 나왔습니다.</div>
+    <div class="band fix"><b>고칠 곳 2개</b> · 지급일, 금액</div>
+    <div class="band gold">결재가 끝난 서류를 권한으로 고치는 중입니다.</div>
+    <div class="band lock">잠김: 이체가 끝난 차수입니다.</div>
+    <div class="band warn">주의: 프로그램과 서버의 판이 다릅니다.</div>
+  </div>
+
+  <!-- 표 -->
+  <div class="sec-title">표 · 고른 줄 띠</div>
+  <div class="pick-bar idle">줄을 고르면 여기에 건수와 합계가 나옵니다.</div>
+  <div class="pick-bar"><b>2건 고름</b><span class="muted">합계 <span class="num">1,315,000</span></span><span class="spacer"></span><button class="btn btn-sm">지급 완료</button><button class="btn btn-sm btn-text del">지우기</button></div>
+  <div class="table-wrap">
+    <table class="table">
+      <thead><tr><th>거래일</th><th>거래처</th><th>구분</th><th>상태</th><th class="num">금액</th></tr></thead>
+      <tbody>
+        <tr><td class="num" style="text-align:left">2026-12-01</td><td><a href="#">한빛건설</a></td><td><span class="tag tag-c-green">조합원</span></td><td><span class="badge sm ok">승인</span></td><td class="num">1,265,000</td></tr>
+        <tr class="picked"><td class="num" style="text-align:left">2026-12-02</td><td><a href="#">대한설비</a></td><td><span class="tag tag-c-blue">일반분양</span></td><td><span class="badge sm run">진행중</span></td><td class="num">50,000</td></tr>
+        <tr class="picked"><td class="num" style="text-align:left">2026-12-03</td><td><a href="#">새솔조경</a></td><td><span class="tag tag-c-yellow">상가</span></td><td><span class="badge sm">작성중</span></td><td class="num neg">−1,000</td></tr>
+        <tr><td class="num" style="text-align:left">2026-12-04</td><td><span class="missing">계좌 없음</span></td><td><span class="tag">기타</span></td><td><span class="badge sm bad">반려</span></td><td class="num">0</td></tr>
+        <tr class="sum"><td colspan="4">합계</td><td class="num">1,314,000</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <!-- 탭 -->
+  <div class="sec-title">탭 · 세그먼트 · 칩</div>
+  <nav class="tabs"><button class="on">기본</button><button>결재</button><button>첨부</button><button>기록</button></nav>
+  <div class="row">
+    <div class="seg"><button class="on">일반 거래</button><button>대체(자금이동)</button></div>
+    <span style="width:16px"></span>
+    <button class="chip on">미결만</button><button class="chip">내 것만</button><button class="chip">이번 달</button>
+  </div>
+
+  <!-- 배지 -->
+  <div class="sec-title">배지(상태) · 딱지(구분)</div>
+  <div class="row">
+    <span class="badge">작성중</span><span class="badge run">진행중</span><span class="badge ok">승인</span><span class="badge done">완료</span><span class="badge bad">반려</span>
+  </div>
+  <div class="row" style="margin-top:10px">
+    <span class="tag tag-c-green">조합원</span><span class="tag tag-c-teal">준조합원</span><span class="tag tag-c-blue">일반분양</span><span class="tag tag-c-yellow">상가</span><span class="tag tag-c-pink">눈에 띄게</span><span class="tag">기타</span><span class="missing">계좌 없음</span>
+  </div>
+
+  <!-- 팝업 -->
+  <div class="sec-title">팝업 · 말풍선 · 펼친 메뉴</div>
+  <div class="cols">
+    <div class="modal-demo">
+      <div class="modal">
+        <h3>지급 완료로 바꿀까요?</h3>
+        <p>고른 2건(1,315,000)을 지급 완료로 바꿉니다. 바꾼 뒤에는 결재자만 되돌릴 수 있습니다.</p>
+        <div class="actions"><button class="btn">그만두기</button><button class="btn btn-primary">지급 완료</button></div>
+      </div>
+    </div>
+    <div class="row" style="align-items:flex-start;gap:24px">
+      <div class="drop">
+        <div class="sec">대장</div>
+        <a href="#" class="on">계좌 거래</a>
+        <a href="#">세금계산서</a>
+        <a href="#">지출결의</a>
+      </div>
+      <span class="tip">말풍선: 마우스를 올리면 보이는 설명</span>
+    </div>
+  </div>
+
+  <!-- 종이 -->
+  <div class="sec-title">서류 모양(어두운 화면에서도 종이)</div>
+  <div class="paper-doc" style="max-width:560px">
+    <h3 style="margin:0 0 8px;font-size:var(--fs-lg)">지출결의서</h3>
+    <table class="table" style="font-size:13px">
+      <thead><tr><th>적요</th><th class="num">금액</th></tr></thead>
+      <tbody><tr><td>조경 공사 1회차</td><td class="num">1,265,000</td></tr><tr class="sum"><td>합계</td><td class="num">1,265,000</td></tr></tbody>
+    </table>
+    <p style="margin:10px 0 0">관련 자료: <a href="#">계약 2026-031</a> <span class="badge sm ok">승인</span></p>
+  </div>
+</main>
+
+<footer class="statusbar"><span class="pos">● 연결됨</span><span>프로그램 2.0.54</span><span class="spacer"></span><span class="num">2026-12-06 20:40</span></footer>
+
+<script>
+  // 견본에서 밝게/어둡게 바꾸기: 주소의 ?dark 를 붙였다 뗀다.
+  const btn = document.getElementById('flip');
+  const paint = () => { btn.textContent = document.documentElement.dataset.theme === 'dark' ? '화면: 밝게 보기' : '화면: 어둡게 보기'; };
+  paint();
+  btn.addEventListener('click', () => {
+    const dark = document.documentElement.dataset.theme !== 'dark';
+    document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+    history.replaceState(null, '', dark ? '?dark' : location.pathname);
+    paint();
+  });
+</script>
+</body>
+</html>

@@ -1,0 +1,13 @@
+[package]
+name = "mail-core"
+description = "도메인 모델, 저장소 스키마, 플랫폼 추상화 (UI·OS 비의존)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+rusqlite = { version = "0.43.0", features = ["bundled"] }
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.154"
+thiserror = "2.0.21"

@@ -1,0 +1,210 @@
+//! 0·1단계: 이 PC 안에서만 하는 판단. 외부로 아무것도 보내지 않는다.
+
+use mail_core::model::{AgentRule, Category, ClassSource, Classification, MailFacts, RuleKind};
+
+/// 메일 밖에서 알아 온 사실.
+#[derive(Debug, Clone, Copy)]
+pub struct Context<'a> {
+    /// 주소록에 있거나 내가 답장한 대화의 상대다
+    pub known_sender: bool,
+    /// 내 계정 주소에서 온 메일이다
+    pub own_address: bool,
+    pub rules: &'a [AgentRule],
+}
+
+/// 규칙의 판단.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Verdict {
+    pub classification: Classification,
+    /// 어떤 경우에도 격리하지 않는다 (허용 목록·아는 상대)
+    pub never_spam: bool,
+    /// 규칙만으로 충분히 분명하다 (외부 AI에 묻지 않는다)
+    pub confident: bool,
+}
+
+const BILL_WORDS: [&str; 13] = [
+    "청구", "결제", "납부", "고지서", "명세서", "세금계산서", "영수증", "요금", "invoice", "receipt", "payment", "billing",
+    "statement",
+];
+const AD_MARKS: [&str; 5] = ["(광고)", "[광고]", "（광고）", "(ad)", "[ad]"];
+const ROBOT_SENDERS: [&str; 9] =
+    ["noreply", "no-reply", "no_reply", "donotreply", "do-not-reply", "notification", "notify", "alert", "mailer-daemon"];
+
+pub fn judge(mail: &MailFacts, ctx: &Context<'_>) -> Verdict {
+    let sender = mail.from.as_ref().map(|a| a.email.trim().to_lowercase()).unwrap_or_default();
+    let subject = mail.subject.to_lowercase();
+    let rule = matching_rule(ctx.rules, &sender);
+
+    let done = |category, importance, spam_score, reason: &str, never_spam, confident| Verdict {
+        classification: Classification {
+            category,
+            importance,
+            spam_score,
+            needs_reply: false,
+            summary: String::new(),
+            reason: reason.to_string(),
+            source: ClassSource::Rule,
+        },
+        never_spam,
+        confident,
+    };
+
+    // 0단계: 사용자가 정해 둔 것이 가장 먼저다.
+    match rule {
+        Some(AgentRule { kind: RuleKind::Block, .. }) | Some(AgentRule { kind: RuleKind::Category, category: Some(Category::Spam), .. }) => {
+            return done(Category::Spam, 0, 100, "차단 목록에 있는 보낸 곳", false, true);
+        }
+        Some(AgentRule { kind: RuleKind::Category, category: Some(category), .. }) => {
+            let importance = if *category == Category::Important { 80 } else { 30 };
+            return done(*category, importance, 0, "이 보낸 곳은 직접 정한 분류를 따름", true, true);
+        }
+        _ => {}
+    }
+    let allowed = matches!(rule, Some(AgentRule { kind: RuleKind::Allow, .. }));
+    let never_spam = allowed || ctx.known_sender || ctx.own_address;
+
+    // 1단계: 헤더와 제목으로 짐작한다.
+    let s = &mail.signals;
+    let auth_failed = s.dmarc == Some(false) || (s.spf == Some(false) && s.dkim != Some(true));
+    let ad = AD_MARKS.iter().any(|m| subject.contains(m));
+    let mut spam_score = 0u8;
+    if !never_spam {
+        if ad {
+            spam_score += 40;
+        }
+        if auth_failed {
+            spam_score += 45;
+        }
+        if sender.is_empty() {
+            spam_score += 20;
+        }
+    }
+    let spam_score = spam_score.min(100);
+    if spam_score >= crate::pipeline::QUARANTINE_AT {
+        return done(Category::Spam, 0, spam_score, "발신 인증에 실패한 광고 메일", false, true);
+    }
+
+    let robot = ROBOT_SENDERS.iter().any(|w| sender.split('@').next().unwrap_or_default().contains(w));
+    let bill = BILL_WORDS.iter().any(|w| subject.contains(w));
+    // 발신 인증에 실패한 메일은 규칙만으로 단정하지 않는다(청구서를 흉내 낸 사기일 수 있다).
+    let sure = !auth_failed;
+    if ad {
+        done(Category::Newsletter, 10, spam_score, "제목에 광고 표시가 있음", never_spam, sure)
+    } else if bill {
+        done(Category::Bill, 60, spam_score, "제목에 청구·결제 관련 낱말이 있음", never_spam, sure)
+    } else if s.list {
+        done(Category::Newsletter, 10, spam_score, "수신거부 헤더가 있는 구독 메일", never_spam, sure)
+    } else if s.bulk || robot {
+        done(Category::Notice, 20, spam_score, "자동으로 보낸 알림 메일", never_spam, sure)
+    } else if ctx.known_sender {
+        done(Category::Important, 70, 0, "주소록에 있거나 답장한 적 있는 상대", true, false)
+    } else if auth_failed {
+        done(Category::Normal, 30, spam_score, "발신 인증에 실패함", never_spam, false)
+    } else {
+        done(Category::Normal, 40, spam_score, "특별한 표시가 없는 메일", never_spam, false)
+    }
+}
+
+/// 이 주소에 해당하는 규칙. 주소를 콕 집은 규칙이 도메인 규칙보다 먼저다.
+fn matching_rule<'a>(rules: &'a [AgentRule], sender: &str) -> Option<&'a AgentRule> {
+    if sender.is_empty() {
+        return None;
+    }
+    let hits = || rules.iter().filter(|r| r.matches(sender));
+    hits().find(|r| !r.pattern.starts_with('@')).or_else(|| hits().next())
+}
+
+#[cfg(test)]
+pub(crate) mod tests {
+    use super::*;
+    use mail_core::model::{Address, Signals};
+
+    pub(crate) fn mail(from: &str, subject: &str, signals: Signals) -> MailFacts {
+        MailFacts {
+            id: 1,
+            account_id: 1,
+            msg_key: "<1@example>".into(),
+            thread_key: "<1@example>".into(),
+            from: (!from.is_empty()).then(|| Address { name: None, email: from.into() }),
+            subject: subject.into(),
+            body: "본문".into(),
+            date: 0,
+            seen: false,
+            has_attachments: false,
+            signals,
+        }
+    }
+
+    pub(crate) fn rule(pattern: &str, kind: RuleKind, category: Option<Category>) -> AgentRule {
+        AgentRule { id: 0, pattern: pattern.into(), kind, category }
+    }
+
+    const NOBODY: Context<'static> = Context { known_sender: false, own_address: false, rules: &[] };
+    const FAILED: Signals = Signals { spf: Some(false), dkim: None, dmarc: Some(false), list: false, bulk: false };
+
+    #[test]
+    fn user_lists_come_first() {
+        let rules = [
+            rule("@shop.example", RuleKind::Block, None),
+            rule("ok@shop.example", RuleKind::Allow, None),
+            rule("news@paper.example", RuleKind::Category, Some(Category::Newsletter)),
+        ];
+        let ctx = Context { rules: &rules, ..NOBODY };
+
+        let blocked = judge(&mail("ad@shop.example", "안녕하세요", Signals::default()), &ctx);
+        assert_eq!((blocked.classification.category, blocked.classification.spam_score), (Category::Spam, 100));
+        assert!(blocked.confident && !blocked.never_spam);
+
+        // 주소를 콕 집은 허용이 도메인 차단보다 먼저다. 인증에 실패한 광고여도 격리하지 않는다.
+        let allowed = judge(&mail("OK@shop.example", "(광고) 특가", FAILED), &ctx);
+        assert!(allowed.never_spam);
+        assert_eq!((allowed.classification.category, allowed.classification.spam_score), (Category::Newsletter, 0));
+
+        let fixed = judge(&mail("news@paper.example", "결제 안내", Signals::default()), &ctx);
+        assert_eq!(fixed.classification.category, Category::Newsletter);
+        assert!(fixed.confident && fixed.never_spam);
+    }
+
+    #[test]
+    fn known_people_are_important_and_never_spam() {
+        let ctx = Context { known_sender: true, ..NOBODY };
+        let v = judge(&mail("park@hanbit.example", "(광고) 같은 제목이어도", FAILED), &ctx);
+        assert!(v.never_spam);
+        assert_eq!(v.classification.spam_score, 0);
+        let plain = judge(&mail("park@hanbit.example", "검토 부탁드립니다", Signals::default()), &ctx);
+        assert_eq!(plain.classification.category, Category::Important);
+        assert!(!plain.confident, "요약·답장 필요 여부는 AI가 더할 수 있다");
+    }
+
+    #[test]
+    fn headers_and_subject_decide_the_rest() {
+        let judge_one = |from: &str, subject: &str, signals: Signals| judge(&mail(from, subject, signals), &NOBODY);
+
+        let spam = judge_one("x@bad.example", "(광고) 대출 상담", FAILED);
+        assert_eq!(spam.classification.category, Category::Spam);
+        assert!(spam.classification.spam_score >= crate::pipeline::QUARANTINE_AT && spam.confident);
+
+        let ad = judge_one("x@shop.example", "(광고) 겨울 특가", Signals { dmarc: Some(true), ..Default::default() });
+        assert_eq!((ad.classification.category, ad.classification.spam_score), (Category::Newsletter, 40));
+
+        let bill = judge_one("bill@saesol.example", "12월 통신요금 청구서", Signals::default());
+        assert_eq!(bill.classification.category, Category::Bill);
+        assert!(bill.confident);
+        // 인증에 실패한 "청구서"는 규칙만으로 단정하지 않는다.
+        let fake_bill = judge_one("bill@saesol.example", "12월 통신요금 청구서", FAILED);
+        assert!(!fake_bill.confident);
+        assert_eq!(fake_bill.classification.spam_score, 45);
+
+        let list = judge_one("news@archi.example", "이번 주 읽을거리", Signals { list: true, ..Default::default() });
+        assert_eq!(list.classification.category, Category::Newsletter);
+        let robot = judge_one("no-reply@portal.example", "새 기기에서 로그인했습니다", Signals::default());
+        assert_eq!(robot.classification.category, Category::Notice);
+        let bulk = judge_one("sys@portal.example", "안내", Signals { bulk: true, ..Default::default() });
+        assert_eq!(bulk.classification.category, Category::Notice);
+
+        let stranger = judge_one("lee@daehan.example", "견적 문의드립니다", Signals::default());
+        assert_eq!(stranger.classification.category, Category::Normal);
+        assert!(!stranger.confident);
+        assert!(judge_one("", "제목만", Signals::default()).classification.spam_score > 0);
+    }
+}

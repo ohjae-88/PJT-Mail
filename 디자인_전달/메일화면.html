@@ -1,0 +1,619 @@
+<!DOCTYPE html>
+<html lang="ko" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PJT Email 화면 견본</title>
+<script>
+  // 첫 화면을 그리기 전에 모드를 붙인다. 주소 끝에 ?dark 를 붙이면 어두운 화면.
+  try {
+    var saved = localStorage.getItem('pjtemail.mode') === 'dark';
+    document.documentElement.dataset.theme = (/[?&]dark\b/.test(location.search) || saved) ? 'dark' : 'light';
+  } catch (e) {}
+</script>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
+<link rel="stylesheet" href="theme.css">
+<link rel="stylesheet" href="mail.css">
+</head>
+<body>
+
+<header class="topbar">
+  <span class="brand">PJT Email</span>
+  <input class="input search" placeholder="보낸 사람·제목·본문 검색">
+  <span class="spacer"></span>
+  <button class="icon-btn" title="알림"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-3px"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg><span class="count">2</span></button>
+  <button class="btn btn-text" id="flip">화면: 어둡게 보기</button>
+</header>
+
+<div class="app">
+
+  <!-- 왼쪽 메뉴 -->
+  <nav class="side" id="side">
+    <button class="btn btn-primary compose" id="open-write">새 메일 쓰기</button>
+
+    <div class="sec">모아 보기</div>
+    <a class="on" data-view="mail">통합 받은편지함<span class="n">12</span></a>
+    <a data-view="mail">중요<span class="n">3</span></a>
+    <a data-view="mail">답장 필요<span class="n">2</span></a>
+    <a data-view="mail">별표</a>
+    <a data-view="mail">임시 보관<span class="n">1</span></a>
+    <a data-view="mail">보낸 메일</a>
+
+    <div class="sec">AI 정리</div>
+    <a data-view="brief">오늘 브리핑</a>
+    <a data-view="bills">청구<span class="n">8</span></a>
+    <a data-view="hold">격리함<span class="n alert">4</span></a>
+
+    <div class="sec">계정</div>
+    <div class="acct"><b>회사</b><span>kim@hanbit.example</span></div>
+    <a class="sub" data-view="mail">받은편지함<span class="n">5</span></a>
+    <a class="sub" data-view="mail">보낸 메일</a>
+    <a class="sub" data-view="mail">프로젝트</a>
+    <div class="acct"><b>Gmail</b><span>kim.h@gmail.example</span></div>
+    <a class="sub" data-view="mail">받은편지함<span class="n">4</span></a>
+    <a class="sub" data-view="mail">보낸 메일</a>
+    <div class="acct"><b>네이버 개인</b><span>kimh@naver.example</span></div>
+    <a class="sub" data-view="mail">받은편지함<span class="n">2</span></a>
+    <a class="sub" data-view="mail">보낸 메일</a>
+    <div class="acct"><b>네이버 현장</b><span>site.by@naver.example</span></div>
+    <a class="sub" data-view="mail">받은편지함<span class="n">1</span></a>
+    <a class="sub" data-view="mail">보낸 메일</a>
+
+    <div class="foot">
+      <a data-view="book">주소록</a>
+      <a data-view="sign">서명</a>
+      <a data-view="mail">계정 추가</a>
+      <a data-view="mail">규칙·설정</a>
+    </div>
+  </nav>
+
+  <!-- 보기 1: 메일(목록 + 읽기) -->
+  <section class="view mail" id="view-mail">
+    <div class="list">
+      <div class="list-head">
+        <div class="page-head">
+          <h1>통합 받은편지함</h1>
+          <span class="sub">안 읽음 12건</span>
+        </div>
+        <div class="seg accts" title="계정별로 보기">
+          <button class="on">전체</button><button>회사</button><button>Gmail</button><button>네이버 개인</button><button>네이버 현장</button>
+        </div>
+        <div class="chips">
+          <button class="chip on">안 읽음</button>
+          <button class="chip">첨부 있음</button>
+          <button class="chip">중요만</button>
+          <button class="chip">이번 주</button>
+        </div>
+        <div class="pick-bar idle" id="pick-bar">메일을 고르면 여기에서 한꺼번에 옮기거나 지울 수 있습니다.</div>
+      </div>
+
+      <div class="rows" id="rows">
+        <div class="day">오늘</div>
+
+        <div class="mrow unread on">
+          <input type="checkbox" aria-label="고르기">
+          <div>
+            <div class="l1"><span class="dot"></span><span class="from">새솔통신 고객센터</span><span class="when">14:02</span></div>
+            <div class="subj">12월 통신요금 청구서가 도착했습니다</div>
+            <div class="snip">고객님의 12월 이용요금은 58,300이며 납부기한은 12월 20일입니다.</div>
+            <div class="marks"><span class="tag" title="kimh@naver.example">네이버 개인</span><span class="tag tag-c-yellow">청구</span><span class="clip">첨부 1</span></div>
+          </div>
+        </div>
+
+        <div class="mrow unread">
+          <input type="checkbox" aria-label="고르기">
+          <div>
+            <div class="l1"><span class="dot"></span><span class="from">박서연 팀장</span><span class="when">11:47</span></div>
+            <div class="subj">[회신 요청] 3차 설계 변경안 검토 의견</div>
+            <div class="snip">첨부한 변경안 확인하시고 수요일 오전까지 의견 부탁드립니다.</div>
+            <div class="marks"><span class="tag">회사</span><span class="tag tag-c-pink">중요</span><span class="badge sm run">답장 필요</span><span class="clip">첨부 2</span></div>
+          </div>
+        </div>
+
+        <div class="mrow unread">
+          <input type="checkbox" aria-label="고르기">
+          <div>
+            <div class="l1"><span class="dot"></span><span class="from">한빛건설 공무팀</span><span class="when">09:15</span></div>
+            <div class="subj">주간 공정 회의 일정 안내 (12/9 화 10:00)</div>
+            <div class="snip">이번 주 공정 회의는 본사 3층 회의실에서 진행합니다.</div>
+            <div class="marks"><span class="tag" title="site.by@naver.example">네이버 현장</span><span class="tag tag-c-pink">중요</span></div>
+          </div>
+        </div>
+
+        <div class="mrow">
+          <input type="checkbox" aria-label="고르기">
+          <div>
+            <div class="l1"><span class="from">주간 건축 소식</span><span class="when">08:30</span></div>
+            <div class="subj">이번 주 읽을거리: 모듈러 공법의 현재</div>
+            <div class="snip">구독자님께 전하는 이번 주 소식 다섯 가지를 모았습니다.</div>
+            <div class="marks"><span class="tag">Gmail</span><span class="tag tag-c-teal">뉴스레터</span></div>
+          </div>
+        </div>
+
+        <div class="day">어제</div>
+
+        <div class="mrow unread">
+          <input type="checkbox" aria-label="고르기">
+          <div>
+            <div class="l1"><span class="dot"></span><span class="from">가온카드</span><span class="when">12-05</span></div>
+            <div class="subj">12월 카드 이용대금 명세서</div>
+            <div class="snip">결제 예정 금액 1,265,000 · 결제일 12월 14일</div>
+            <div class="marks"><span class="tag">Gmail</span><span class="tag tag-c-yellow">청구</span><span class="clip">첨부 1</span></div>
+          </div>
+        </div>
+
+        <div class="mrow">
+          <input type="checkbox" aria-label="고르기">
+          <div>
+            <div class="l1"><span class="from">이도윤</span><span class="when">12-05</span></div>
+            <div class="subj">Re: 견적서 보내드립니다</div>
+            <div class="snip">확인했습니다. 다음 주 초에 다시 연락드리겠습니다.</div>
+            <div class="marks"><span class="tag">회사</span><span class="badge sm ok">답장함</span></div>
+          </div>
+        </div>
+
+        <div class="mrow">
+          <input type="checkbox" aria-label="고르기">
+          <div>
+            <div class="l1"><span class="from">배송 알림</span><span class="when">12-05</span></div>
+            <div class="subj">주문하신 상품이 배송을 시작했습니다</div>
+            <div class="snip">도착 예정일은 12월 8일입니다. 배송 조회는 주문 내역에서 확인하세요.</div>
+            <div class="marks"><span class="tag" title="kimh@naver.example">네이버 개인</span><span class="tag tag-c-blue">알림</span></div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <article class="read">
+      <div class="read-tools">
+        <button class="btn">답장</button>
+        <button class="btn">전체 답장</button>
+        <button class="btn">전달</button>
+        <button class="btn" id="ai-reply">AI 답장</button>
+        <button class="btn btn-text">보관</button>
+        <button class="btn btn-text">안 읽음으로</button>
+        <span class="spacer"></span>
+        <button class="btn btn-text del">지우기</button>
+      </div>
+
+      <div class="band gold ai-reply" id="ai-reply-panel" hidden>
+        <b>AI 답장</b><span class="muted">답장 방향을 고르면 초안을 써서 쓰기 창에 넣습니다. 보내기는 직접 누릅니다.</span>
+        <div class="ways">
+          <button class="btn btn-sm">잘 받았다고 답하기</button>
+          <button class="btn btn-sm">청구 내역 문의하기</button>
+          <button class="btn btn-sm">자동이체 신청 묻기</button>
+          <button class="btn btn-sm btn-text">방향 직접 적기</button>
+        </div>
+      </div>
+
+      <h2>12월 통신요금 청구서가 도착했습니다</h2>
+      <div class="marks"><span class="tag" title="kimh@naver.example">네이버 개인</span><span class="tag tag-c-yellow">청구</span></div>
+
+      <div class="sender">
+        <span class="avatar">새</span>
+        <div class="who"><b>새솔통신 고객센터</b><span>bill@saesol.example → kimh@naver.example</span></div>
+        <span class="when">2026-12-06 14:02</span>
+      </div>
+
+      <div class="band ai">
+        <b>AI 정리</b>
+        <div class="facts">
+          <span>발행처 <b>새솔통신</b></span>
+          <span>금액 <b>58,300</b></span>
+          <span>현장 <b>본사</b></span>
+          <span>청구 달 <b>2026-12</b></span>
+        </div>
+        <span class="spacer"></span>
+        <span class="badge sm ok">청구 목록에 넣음</span>
+        <button class="btn btn-sm">분류 고치기</button>
+      </div>
+
+      <div class="band warn">바깥 그림 3개를 막았습니다. 보낸 곳이 읽음 여부를 알 수 없게 하기 위함입니다. <a href="#">그림 보기</a></div>
+
+      <div class="panel body-text">
+        <p>고객님, 안녕하세요. 새솔통신입니다.</p>
+        <p>12월 이용요금 청구 내역을 안내드립니다. 자세한 내역은 첨부한 청구서에서 확인하실 수 있습니다.</p>
+        <div class="table-wrap" style="max-width:420px;margin-bottom:12px">
+          <table class="table">
+            <thead><tr><th>항목</th><th class="num">금액</th></tr></thead>
+            <tbody>
+              <tr><td>인터넷 기본료</td><td class="num">33,000</td></tr>
+              <tr><td>휴대전화 요금</td><td class="num">29,800</td></tr>
+              <tr><td>결합 할인</td><td class="num neg">−4,500</td></tr>
+              <tr class="sum"><td>합계</td><td class="num">58,300</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <p>납부기한은 2026년 12월 20일입니다. 자동이체를 신청하신 경우 기한일에 출금됩니다.</p>
+        <p class="muted">본 메일은 발신 전용입니다.</p>
+      </div>
+
+      <div class="files">
+        <a class="file" href="#"><b>12월_청구서.pdf</b><span>184 KB</span></a>
+      </div>
+    </article>
+  </section>
+
+  <!-- 보기 2: 청구 — 납부 관리는 하지 않는다. 메일로 온 청구서를 현장별로 묶어 월별로 보기만 한다. -->
+  <section class="view" id="view-bills" hidden>
+    <div class="main">
+      <div class="page-head">
+        <h1>청구</h1>
+        <span class="sub">메일로 받은 청구서 · 금액 단위 원</span>
+        <span class="spacer"></span>
+        <button class="btn btn-sm" title="이전 달">‹</button>
+        <b class="num" style="font-size:var(--fs-md)">2026-12</b>
+        <button class="btn btn-sm" title="다음 달">›</button>
+        <button class="btn">엑셀로 내보내기</button>
+      </div>
+
+      <div class="stat-row">
+        <div class="stat"><span>12월 청구 합계</span><b>71,184,200</b><span>지난달보다 +4,120,000</span></div>
+        <div class="stat"><span>청구서</span><b>8건</b><span>메일 8통</span></div>
+        <div class="stat"><span>현장</span><b>3곳</b><span>번영 현장 · 시험 A현장 · 본사</span></div>
+        <div class="stat"><span>현장 미지정</span><b>1건</b><span>현장을 정해 주세요</span></div>
+      </div>
+
+      <div class="chips" style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px">
+        <button class="chip on">전체</button>
+        <button class="chip">번영 현장</button>
+        <button class="chip">시험 A현장</button>
+        <button class="chip">본사</button>
+        <button class="chip">현장 미지정</button>
+      </div>
+
+      <div class="table-wrap">
+        <table class="table bills">
+          <thead><tr><th>받은 날</th><th>발행처</th><th>내용</th><th>받은 계정</th><th class="num">금액</th></tr></thead>
+          <tbody>
+            <tr class="grp"><td colspan="4">번영 현장 <span class="muted">3건</span></td><td class="num">64,450,000</td></tr>
+            <tr><td class="num" style="text-align:left">2026-12-02</td><td>한빛건설</td><td><a href="#">기성 3회차 청구</a></td><td><span class="tag">회사</span></td><td class="num">48,500,000</td></tr>
+            <tr><td class="num" style="text-align:left">2026-12-04</td><td>새솔조경</td><td><a href="#">조경 공사 1회차</a></td><td><span class="tag">회사</span></td><td class="num">12,650,000</td></tr>
+            <tr><td class="num" style="text-align:left">2026-12-05</td><td>대한설비</td><td><a href="#">설비 자재 대금</a></td><td><span class="tag">회사</span></td><td class="num">3,300,000</td></tr>
+
+            <tr class="grp"><td colspan="4">시험 A현장 <span class="muted">2건</span></td><td class="num">6,342,600</td></tr>
+            <tr><td class="num" style="text-align:left">2026-12-01</td><td>가온측량</td><td><a href="#">측량 용역비</a></td><td><span class="tag">회사</span></td><td class="num">5,500,000</td></tr>
+            <tr><td class="num" style="text-align:left">2026-12-03</td><td>푸른전기</td><td><a href="#">임시 전력 사용료 11월분</a></td><td><span class="tag">Gmail</span></td><td class="num">842,600</td></tr>
+
+            <tr class="grp"><td colspan="4">본사 <span class="muted">2건</span></td><td class="num">61,600</td></tr>
+            <tr><td class="num" style="text-align:left">2026-12-01</td><td>구름 저장소</td><td><a href="#">월 구독료</a></td><td><span class="tag">Gmail</span></td><td class="num">3,300</td></tr>
+            <tr><td class="num" style="text-align:left">2026-12-06</td><td>새솔통신</td><td><a href="#">12월 통신요금</a></td><td><span class="tag" title="kimh@naver.example">네이버 개인</span></td><td class="num">58,300</td></tr>
+
+            <tr class="grp"><td colspan="4"><span class="missing">현장 미지정</span> <span class="muted">1건</span></td><td class="num">330,000</td></tr>
+            <tr><td class="num" style="text-align:left">2026-12-05</td><td>바른세무회계</td><td><a href="#">11월 기장 수수료</a></td><td><span class="tag">회사</span></td><td class="num">330,000</td></tr>
+
+            <tr class="sum"><td colspan="4">12월 합계 · 8건</td><td class="num">71,184,200</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p class="muted" style="font-size:var(--fs-sm);margin-top:8px">내용을 누르면 그 청구 메일이 열립니다. 현장은 보낸 곳·제목·본문으로 자동으로 정하며, 줄에서 바꾸면 다음부터 같은 보낸 곳에 그대로 적용합니다.</p>
+    </div>
+  </section>
+
+  <!-- 보기 3: 격리함 -->
+  <section class="view" id="view-hold" hidden>
+    <div class="main">
+      <div class="page-head">
+        <h1>격리함</h1>
+        <span class="sub">4건</span>
+        <span class="spacer"></span>
+        <button class="btn">조치 기록 보기</button>
+      </div>
+
+      <div class="band">AI가 스팸으로 본 메일을 지우지 않고 여기에 모아 둡니다. 확인하지 않은 메일은 격리한 날부터 30일 뒤에 지워집니다.</div>
+
+      <div class="pick-bar"><b>2건 고름</b><span class="spacer"></span><button class="btn btn-sm">받은편지함으로 되돌리기</button><button class="btn btn-sm btn-text del">완전히 지우기</button></div>
+      <div class="table-wrap">
+        <table class="table">
+          <thead><tr><th style="width:28px"></th><th>보낸 사람</th><th>제목</th><th>이렇게 본 까닭</th><th>판단</th><th class="num">확신</th><th class="num">남은 날</th></tr></thead>
+          <tbody>
+            <tr class="picked"><td><input type="checkbox" checked aria-label="고르기"></td><td>prize@lucky-win.example</td><td><a href="#">축하합니다! 경품에 당첨되셨습니다</a></td><td class="muted">보낸 곳 인증 실패, 처음 보는 주소, 당첨·송금 문구</td><td><span class="tag">규칙</span></td><td class="num">99%</td><td class="num">27일</td></tr>
+            <tr class="picked"><td><input type="checkbox" checked aria-label="고르기"></td><td>가온카드 보안팀</td><td><a href="#">[긴급] 계정이 잠겼습니다. 지금 확인하세요</a></td><td class="muted">표시 이름과 실제 주소가 다름(gaon-card.example), 닮은 주소</td><td><span class="tag tag-c-blue">AI</span></td><td class="num">96%</td><td class="num">29일</td></tr>
+            <tr><td><input type="checkbox" aria-label="고르기"></td><td>대출 상담</td><td><a href="#">정부 지원 저금리 대출 안내</a></td><td class="muted">광고 문구, 받지 않기 링크 없음</td><td><span class="tag">규칙</span></td><td class="num">94%</td><td class="num">29일</td></tr>
+            <tr><td><input type="checkbox" aria-label="고르기"></td><td>세미나 사무국</td><td><a href="#">건설 기술 세미나 초대장</a></td><td class="muted">처음 보는 주소, 홍보 내용 — 정상 메일일 수 있음</td><td><span class="tag tag-c-blue">AI</span></td><td class="num">71%</td><td class="num">30일</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <!-- 보기 4: 오늘 브리핑 -->
+  <section class="view" id="view-brief" hidden>
+    <div class="main" style="max-width:860px">
+      <div class="page-head">
+        <h1>오늘 브리핑</h1>
+        <span class="sub">2026-12-06 08:00 기준 · 밤사이 받은 메일 17건</span>
+      </div>
+
+      <div class="stat-row">
+        <div class="stat"><span>중요</span><b>3</b><span>회사 2 · Gmail 1</span></div>
+        <div class="stat"><span>답장 필요</span><b>2</b><span>가장 급한 것 수요일 오전</span></div>
+        <div class="stat"><span>새 청구</span><b>2</b><span>합계 1,323,300 · 현장 미지정 1</span></div>
+        <div class="stat"><span>격리</span><b>4</b><span>확인 기다림</span></div>
+      </div>
+
+      <div class="card" style="margin-bottom:12px">
+        <header><span>답장이 필요한 메일</span><span class="muted" style="font-weight:400;font-size:var(--fs)">2건</span></header>
+        <div class="table-wrap" style="border:0">
+          <table class="table">
+            <tbody>
+              <tr><td style="width:120px">박서연 팀장</td><td><a href="#">3차 설계 변경안 검토 의견</a><div class="muted" style="font-size:var(--fs-sm)">수요일 오전까지 의견 요청. 첨부 2개.</div></td><td style="width:90px"><button class="btn btn-sm">답장 쓰기</button></td></tr>
+              <tr><td>정하준 과장</td><td><a href="#">자재 납품 일정 확인 부탁드립니다</a><div class="muted" style="font-size:var(--fs-sm)">12월 둘째 주 납품 가능 여부를 물음.</div></td><td><button class="btn btn-sm">답장 쓰기</button></td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="card">
+        <header><span>답을 기다리는 메일</span><span class="muted" style="font-weight:400;font-size:var(--fs)">보낸 지 3일 넘음</span></header>
+        <div class="table-wrap" style="border:0">
+          <table class="table">
+            <tbody>
+              <tr><td style="width:120px">이도윤</td><td><a href="#">견적서 보내드립니다</a><div class="muted" style="font-size:var(--fs-sm)">12-01에 보냄. 아직 답이 없습니다.</div></td><td style="width:90px"><button class="btn btn-sm">다시 묻기</button></td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </section>
+  <!-- 보기 5: 주소록 -->
+  <section class="view" id="view-book" hidden>
+    <div class="main">
+      <div class="page-head">
+        <h1>주소록</h1>
+        <span class="sub">128명 · 그룹 5개</span>
+        <input class="input" style="width:260px" placeholder="이름·회사·주소 검색">
+        <span class="spacer"></span>
+        <button class="btn">가져오기</button>
+        <button class="btn">내보내기</button>
+        <button class="btn">연락처 추가</button>
+      </div>
+
+      <div class="chips" style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px">
+        <button class="chip on">전체</button>
+        <button class="chip">자주 쓰는</button>
+        <button class="chip">번영 현장</button>
+        <button class="chip">시험 A현장</button>
+        <button class="chip">협력사</button>
+        <button class="chip">본사</button>
+        <button class="chip">자동으로 모은 주소</button>
+      </div>
+
+      <div class="pick-bar"><b>2명 고름</b><span class="spacer"></span><button class="btn btn-sm">받는 사람으로 메일 쓰기</button><button class="btn btn-sm">참조로 넣기</button><button class="btn btn-sm">그룹에 넣기</button><button class="btn btn-sm btn-text del">지우기</button></div>
+      <div class="table-wrap">
+        <table class="table">
+          <thead><tr><th style="width:28px"></th><th>이름</th><th>회사</th><th>직급</th><th>메일 주소</th><th>전화</th><th>그룹</th><th>최근 주고받음</th></tr></thead>
+          <tbody>
+            <tr class="picked"><td><input type="checkbox" checked aria-label="고르기"></td><td><a href="#">박서연</a></td><td>한빛건설</td><td>팀장</td><td>park@hanbit.example</td><td class="num" style="text-align:left">010-0000-0001</td><td><span class="tag">본사</span> <span class="tag">자주 쓰는</span></td><td class="num" style="text-align:left">2026-12-06</td></tr>
+            <tr class="picked"><td><input type="checkbox" checked aria-label="고르기"></td><td><a href="#">이도윤</a></td><td>대한설비</td><td>과장</td><td>lee.dy@daehan.example</td><td class="num" style="text-align:left">010-0000-0002</td><td><span class="tag">번영 현장</span> <span class="tag">협력사</span></td><td class="num" style="text-align:left">2026-12-05</td></tr>
+            <tr><td><input type="checkbox" aria-label="고르기"></td><td><a href="#">정하준</a></td><td>새솔조경</td><td>과장</td><td>jung@saesol-land.example</td><td class="num" style="text-align:left">010-0000-0003</td><td><span class="tag">번영 현장</span> <span class="tag">협력사</span></td><td class="num" style="text-align:left">2026-12-04</td></tr>
+            <tr><td><input type="checkbox" aria-label="고르기"></td><td><a href="#">이도현</a></td><td>한빛건설</td><td>대리</td><td>dohyun@hanbit.example</td><td class="num" style="text-align:left">010-0000-0004</td><td><span class="tag">본사</span></td><td class="num" style="text-align:left">2026-11-28</td></tr>
+            <tr><td><input type="checkbox" aria-label="고르기"></td><td><a href="#">가온측량 담당자</a></td><td>가온측량</td><td><span class="missing">직급 없음</span></td><td>survey@gaon.example</td><td><span class="missing">전화 없음</span></td><td><span class="tag">시험 A현장</span> <span class="tag tag-c-blue">자동</span></td><td class="num" style="text-align:left">2026-12-01</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p class="muted" style="font-size:var(--fs-sm);margin-top:8px">메일을 주고받은 주소는 자동으로 모아 "자동" 딱지를 붙입니다. 이름을 누르면 그 사람과 주고받은 메일이 모여 보입니다.</p>
+    </div>
+  </section>
+
+  <!-- 보기 6: 서명 -->
+  <section class="view" id="view-sign" hidden>
+    <div class="main">
+      <div class="page-head">
+        <h1>서명</h1>
+        <span class="sub">메일 끝에 붙는 보내는 이 정보</span>
+        <span class="spacer"></span>
+        <button class="btn">새 서명</button>
+      </div>
+
+      <div class="sign-grid">
+        <div class="sign-list">
+          <button class="card-pick on"><b>회사 기본</b><span class="muted">회사 · 네이버 현장 — 새 메일·답장에 자동</span></button>
+          <button class="card-pick"><b>현장용</b><span class="muted">네이버 현장 — 직접 고를 때만</span></button>
+          <button class="card-pick"><b>개인 간단</b><span class="muted">Gmail · 네이버 개인 — 새 메일에 자동</span></button>
+        </div>
+
+        <div>
+          <section class="group on">
+            <header><span class="no">1</span><b>보내는 이 정보</b><span class="spacer"></span><div class="seg"><button class="on">칸에 적기</button><button>직접 꾸미기</button></div></header>
+            <div class="fields">
+              <div class="field"><label>서명 이름</label><input class="input" value="회사 기본"></div>
+              <div class="field"><label>성함</label><input class="input" value="김한결"></div>
+              <div class="field"><label>회사명</label><input class="input" value="한빛건설(주)"></div>
+              <div class="field"><label>부서</label><input class="input" value="공무팀"></div>
+              <div class="field"><label>직급</label><input class="input" value="차장"></div>
+              <div class="field"><label>메일 주소</label><input class="input" value="kim@hanbit.example"></div>
+              <div class="field"><label>전화</label><input class="input" value="02-0000-0000"></div>
+              <div class="field"><label>휴대전화</label><input class="input" value="010-0000-0000"></div>
+              <div class="field"><label>팩스</label><input class="input" placeholder="없으면 비워 둡니다"></div>
+              <div class="field"><label>누리집</label><input class="input" placeholder="없으면 비워 둡니다"></div>
+              <div class="field wide"><label>주소</label><input class="input" value="서울시 ○○구 ○○로 00, 3층"><span class="help">비워 둔 칸은 서명에 나오지 않습니다.</span></div>
+            </div>
+          </section>
+
+          <section class="group">
+            <header><span class="no">2</span><b>서명 그림</b><span class="muted" style="font-size:var(--fs-sm)">회사 로고, 명함 그림, 도장 등</span></header>
+            <div class="sign-img">
+              <div class="img-ph logo">회사_로고.png</div>
+              <div>
+                <div style="display:flex;gap:8px;margin-bottom:8px"><button class="btn btn-sm">그림 바꾸기</button><button class="btn btn-sm btn-text del">그림 빼기</button></div>
+                <div class="seg"><button class="on">글 왼쪽</button><button>글 위</button><button>글 아래</button><button>그림만 쓰기</button></div>
+                <div class="help" style="font-size:var(--fs-sm);color:var(--ink-soft);margin-top:6px">PNG·JPG, 1 MB까지. 폭 240px에 맞춰 줄입니다.</div>
+              </div>
+            </div>
+          </section>
+
+          <section class="group">
+            <header><span class="no">3</span><b>쓰는 곳</b></header>
+            <div class="fields">
+              <div class="field wide"><label>이 서명을 쓰는 계정</label>
+                <div style="display:flex;gap:6px;flex-wrap:wrap"><button class="chip on">회사</button><button class="chip">Gmail</button><button class="chip">네이버 개인</button><button class="chip on">네이버 현장</button></div>
+              </div>
+              <div class="field"><label>새 메일</label><select class="select"><option>자동으로 넣기</option><option>직접 고를 때만</option></select></div>
+              <div class="field"><label>답장·전달</label><select class="select"><option>자동으로 넣기</option><option>짧은 서명(성함·전화만)</option><option>넣지 않기</option></select></div>
+            </div>
+          </section>
+
+          <div class="sec-title">미리 보기 — 받는 사람에게 보이는 모습</div>
+          <div class="editor preview">
+            <div class="sig">
+              <div class="img-ph logo">회사_로고.png</div>
+              <div><b>김한결</b> 차장 · 공무팀<br>한빛건설(주)<br>전화 02-0000-0000 · 휴대 010-0000-0000<br>서울시 ○○구 ○○로 00, 3층<br>kim@hanbit.example</div>
+            </div>
+          </div>
+          <div style="display:flex;gap:8px;margin-top:12px"><button class="btn">서명 저장</button><span class="spacer"></span><button class="btn btn-text del">이 서명 지우기</button></div>
+        </div>
+      </div>
+    </div>
+  </section>
+</div>
+
+<footer class="statusbar"><span class="pos">● 동기화됨</span><span>계정 4개</span><span>AI 분류 대기 0건</span><span class="spacer"></span><span class="num">마지막 받음 14:02</span></footer>
+
+<!-- 메일 쓰기 창: 서식 편집(글꼴·크기·색 등) + 그림 넣기 + 파일 첨부 -->
+<div class="modal-mask" id="write" hidden>
+  <div class="modal write">
+    <div class="write-head">
+      <h3>새 메일</h3>
+      <span class="spacer"></span>
+      <button class="icon-btn" id="pop-out" title="별도 창으로 열기 (쓰던 내용 그대로)" aria-label="별도 창으로 열기"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 4h6v6"/><path d="M20 4l-9 9"/><path d="M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/></svg></button>
+    </div>
+    <div class="fields">
+      <div class="field"><label>보내는 계정</label><select class="select"><option>회사 — kim@hanbit.example</option><option>Gmail — kim.h@gmail.example</option><option>네이버 개인 — kimh@naver.example</option><option>네이버 현장 — site.by@naver.example</option></select></div>
+      <div class="field"><div class="lab"><label>받는 사람</label><button class="btn btn-text btn-sm">주소록</button></div><input class="input" value="박서연 팀장 <park@hanbit.example>"></div>
+      <div class="field suggest-on"><div class="lab"><label>참조</label><button class="btn btn-text btn-sm">주소록</button></div><input class="input" value="이도" placeholder="이름이나 주소로 찾기">
+        <div class="drop suggest">
+          <div class="sec">주소록에서 찾음 · 칸을 누르면 보입니다</div>
+          <a href="#" class="on"><b>이도윤</b> 과장 · 대한설비<span>lee.dy@daehan.example</span></a>
+          <a href="#"><b>이도현</b> 대리 · 한빛건설 공무팀<span>dohyun@hanbit.example</span></a>
+          <a href="#"><b>번영 현장 협력사</b> 그룹 · 6명<span>그룹 전체 넣기</span></a>
+        </div>
+      </div>
+      <div class="field"><div class="lab"><label>숨은 참조</label><button class="btn btn-text btn-sm">주소록</button></div><input class="input" placeholder="이름이나 주소로 찾기"></div>
+      <div class="field wide"><label>제목</label><input class="input" value="3차 설계 변경안 검토 의견 드립니다"></div>
+    </div>
+
+    <div class="edit-wrap">
+      <div class="edit-bar" role="toolbar" aria-label="서식">
+        <select class="select" title="글꼴"><option>Pretendard</option><option>맑은 고딕</option><option>나눔고딕</option><option>바탕</option><option>고정폭</option></select>
+        <select class="select size" title="글자 크기"><option>10</option><option>11</option><option selected>13</option><option>14</option><option>16</option><option>18</option><option>24</option></select>
+        <i class="sep"></i>
+        <button class="tool on" title="굵게"><b>가</b></button>
+        <button class="tool" title="기울임"><i>가</i></button>
+        <button class="tool" title="밑줄"><u>가</u></button>
+        <button class="tool" title="취소선"><s>가</s></button>
+        <i class="sep"></i>
+        <button class="tool ink" title="글자색">가<span class="bar red"></span></button>
+        <button class="tool ink" title="형광펜">가<span class="bar mark"></span></button>
+        <i class="sep"></i>
+        <button class="tool wide" title="글머리 기호">• 목록</button>
+        <button class="tool wide" title="번호 매기기">1. 목록</button>
+        <button class="tool wide" title="정렬">정렬</button>
+        <i class="sep"></i>
+        <button class="tool wide" title="링크 넣기">링크</button>
+        <button class="tool wide" title="본문에 그림 넣기">그림</button>
+        <button class="tool wide" title="표 넣기">표</button>
+        <button class="tool wide" title="서식 지우기">서식 지우기</button>
+        <span class="spacer"></span>
+        <select class="select sig-pick" title="서명 고르기"><option>서명: 회사 기본</option><option>서명: 현장용</option><option>서명: 개인 간단</option><option>서명 없음</option></select>
+      </div>
+      <div class="editor" contenteditable="true">
+        <p>박서연 팀장님, 안녕하세요.</p>
+        <p>보내 주신 변경안 검토했습니다. <b>지하 1층 기계실 위치</b>는 <span class="demo-red">기존 안을 유지</span>하는 쪽이 좋겠습니다.</p>
+        <ul><li>배관 길이가 12m 늘어납니다.</li><li><span class="demo-mark">소방 점검 동선</span>과 겹칩니다.</li></ul>
+        <div class="img-ph">본문에 넣은 그림 · 기계실_배치도.png</div>
+        <p>자세한 내용은 첨부 파일을 봐 주세요.</p>
+        <div class="sig">
+          <div class="img-ph logo">서명 그림 · 회사_로고.png</div>
+          <div><b>김한결</b> 차장 · 공무팀<br>한빛건설(주)<br>전화 02-0000-0000 · 휴대 010-0000-0000<br>서울시 ○○구 ○○로 00, 3층<br>kim@hanbit.example</div>
+        </div>
+      </div>
+      <div class="attach">
+        <span class="file"><b>검토의견_3차.pdf</b><span>412 KB</span><button class="btn btn-text btn-sm del" title="첨부 빼기">빼기</button></span>
+        <span class="file"><b>현장사진_1206.jpg</b><span>2.8 MB</span><button class="btn btn-text btn-sm del" title="첨부 빼기">빼기</button></span>
+        <span class="faint sum">첨부 2개 · 3.2 MB / 25 MB</span>
+      </div>
+    </div>
+    <p class="help-line">파일이나 그림을 창에 끌어다 놓으면 첨부됩니다. 그림을 본문에 붙여 넣으면 본문 안에 들어갑니다.</p>
+
+    <div class="actions">
+      <button class="btn">파일 첨부</button>
+      <button class="btn">AI 초안 작성</button>
+      <span class="spacer"></span>
+      <button class="btn" id="close-write">그만두기</button>
+      <button class="btn">임시 저장</button>
+      <button class="btn btn-primary">보내기</button>
+    </div>
+  </div>
+</div>
+
+<script>
+  // 견본용 동작: 밝게/어둡게, 왼쪽 메뉴로 보기 바꾸기, 메일 고르기, 쓰기 창 여닫기.
+  const root = document.documentElement;
+  const flip = document.getElementById('flip');
+  const paint = () => { flip.textContent = root.dataset.theme === 'dark' ? '화면: 밝게 보기' : '화면: 어둡게 보기'; };
+  paint();
+  flip.addEventListener('click', () => {
+    const mode = root.dataset.theme === 'dark' ? 'light' : 'dark';
+    root.dataset.theme = mode;
+    try { localStorage.setItem('pjtemail.mode', mode); } catch (e) {}
+    paint();
+  });
+
+  const side = document.getElementById('side');
+  side.addEventListener('click', (e) => {
+    const a = e.target.closest('a[data-view]');
+    if (!a) return;
+    side.querySelectorAll('a.on').forEach((x) => x.classList.remove('on'));
+    a.classList.add('on');
+    document.querySelectorAll('.view').forEach((v) => { v.hidden = v.id !== 'view-' + a.dataset.view; });
+  });
+
+  const rows = document.getElementById('rows');
+  const bar = document.getElementById('pick-bar');
+  const idleText = bar.textContent;
+  rows.addEventListener('click', (e) => {
+    const row = e.target.closest('.mrow');
+    if (!row || e.target.matches('input')) return;
+    rows.querySelectorAll('.mrow.on').forEach((x) => x.classList.remove('on'));
+    row.classList.add('on');
+    row.classList.remove('unread');
+    row.querySelector('.dot')?.remove();
+  });
+  rows.addEventListener('change', () => {
+    const n = rows.querySelectorAll('input:checked').length;
+    bar.classList.toggle('idle', n === 0);
+    bar.innerHTML = n === 0 ? idleText
+      : '<b>' + n + '건 고름</b><span class="spacer"></span><button class="btn btn-sm">읽음으로</button><button class="btn btn-sm">보관</button><button class="btn btn-sm">격리함으로</button><button class="btn btn-sm btn-text del">지우기</button>';
+  });
+
+  document.getElementById('ai-reply').addEventListener('click', () => {
+    const panel = document.getElementById('ai-reply-panel');
+    panel.hidden = !panel.hidden;
+  });
+
+  const write = document.getElementById('write');
+  document.getElementById('open-write').addEventListener('click', () => { write.hidden = false; });
+  document.getElementById('close-write').addEventListener('click', () => { write.hidden = true; });
+
+  // 쓰기 카드를 별도 창으로 옮긴다. 적어 둔 값(받는 사람·제목·본문·첨부·서명)을 그대로 가져간다.
+  document.getElementById('pop-out').addEventListener('click', () => {
+    const card = write.querySelector('.modal.write');
+    card.querySelectorAll('input').forEach((i) => i.setAttribute('value', i.value));
+    card.querySelectorAll('select').forEach((sel) => [...sel.options].forEach((o, n) => o.toggleAttribute('selected', n === sel.selectedIndex)));
+    const w = window.open('', 'pjt-write', 'width=900,height=800');
+    if (!w) return;
+    const href = (f) => new URL(f, location.href).href;
+    const title = card.querySelector('h3').textContent;
+    w.document.write('<!DOCTYPE html><html lang="ko" data-theme="' + root.dataset.theme + '"><head><meta charset="utf-8">'
+      + '<meta name="viewport" content="width=device-width, initial-scale=1"><title>' + title + ' — PJT Email</title>'
+      + '<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">'
+      + '<link rel="stylesheet" href="' + href('theme.css') + '"><link rel="stylesheet" href="' + href('mail.css') + '"></head>'
+      + '<body class="write-window">' + card.outerHTML
+      + '<script>document.getElementById("close-write").addEventListener("click", function () { window.close(); });<\/script></body></html>');
+    w.document.close();
+    write.hidden = true;
+  });
+</script>
+</body>
+</html>

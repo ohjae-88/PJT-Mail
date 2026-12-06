@@ -1,0 +1,38 @@
+[package]
+name = "desktop"
+version = "0.1.0"
+description = "PJT Email 데스크톱 앱"
+publish = false
+edition = "2024"
+
+# See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
+
+[lib]
+# The `_lib` suffix may seem redundant but it is necessary
+# to make the lib name unique and wouldn't conflict with the bin name.
+# This seems to be only an issue on Windows, see https://github.com/rust-lang/cargo/issues/8519
+name = "desktop_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = ["tray-icon"] }
+tauri-plugin-opener = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+mail-core.workspace = true
+mail-sync.workspace = true
+mail-agent.workspace = true
+ammonia = "4.2.6"
+tokio = { version = "1.54.1", features = ["rt-multi-thread", "sync", "time", "macros"] }
+keyring = "4.2.0"
+base64 = "0.23.1"
+encoding_rs = "0.8.44"
+tauri-plugin-notification = "2.8.1"
+tauri-plugin-autostart = "2"
+cfb = "0.17.0"
+flate2 = "1.1.11"
+zip = { version = "9.9.0", default-features = false, features = ["deflate"] }

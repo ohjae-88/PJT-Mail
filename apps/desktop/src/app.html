@@ -1,0 +1,15 @@
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="utf-8" />
+    <link rel="icon" href="%sveltekit.assets%/favicon.png" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>PJT Email</title>
+    <!-- 첫 화면을 그리기 전에 밝게/어둡게를 붙인다(깜빡임 방지) -->
+    <script>try{document.documentElement.dataset.theme=localStorage.getItem('pjtemail.mode')==='dark'?'dark':'light'}catch(e){}</script>
+    %sveltekit.head%
+  </head>
+  <body>
+    <div style="display: contents">%sveltekit.body%</div>
+  </body>
+</html>
