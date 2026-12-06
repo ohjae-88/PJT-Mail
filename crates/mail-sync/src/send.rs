@@ -3,7 +3,7 @@
 use lettre::message::header::ContentType;
 use base64::Engine as _;
 use lettre::message::{Attachment, Mailbox, MultiPart, SinglePart};
-use lettre::transport::smtp::authentication::Credentials;
+use lettre::transport::smtp::authentication::{Credentials, Mechanism};
 use lettre::{AsyncSmtpTransport, AsyncTransport, Message, Tokio1Executor};
 use mail_core::model::{Address, Security, ServerEndpoint};
 
@@ -148,9 +148,15 @@ pub async fn send(endpoint: &ServerEndpoint, username: &str, password: &str, mes
         Security::StartTls => AsyncSmtpTransport::<Tokio1Executor>::starttls_relay(host),
     }
     .map_err(fail)?;
+    // 접근 토큰이면 XOAUTH2로, 아니면 비밀번호로 로그인한다.
+    let builder = match crate::auth::parse(password) {
+        crate::auth::Auth::Password(password) => builder.credentials(Credentials::new(username.to_string(), password.to_string())),
+        crate::auth::Auth::Bearer(token) => {
+            builder.credentials(Credentials::new(username.to_string(), token.to_string())).authentication(vec![Mechanism::Xoauth2])
+        }
+    };
     let transport = builder
         .port(endpoint.port)
-        .credentials(Credentials::new(username.to_string(), password.to_string()))
         .timeout(Some(std::time::Duration::from_secs(60)))
         .build();
     transport.send(message).await.map_err(fail)?;

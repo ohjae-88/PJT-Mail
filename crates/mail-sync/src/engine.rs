@@ -558,7 +558,11 @@ fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
 }
 
 fn password_of(shared: &Shared, account: &Account) -> Result<String> {
-    shared.credentials.get(SecretKind::MailPassword(account.id)).ok().flatten().ok_or(SyncError::NoPassword)
+    match shared.credentials.get(SecretKind::MailPassword(account.id)) {
+        Ok(Some(secret)) => Ok(secret),
+        Ok(None) => Err(SyncError::NoPassword),
+        Err(e) => Err(SyncError::Secret(e.to_string())),
+    }
 }
 
 async fn connect_account(shared: &Shared, account: &Account) -> Result<TlsSession> {

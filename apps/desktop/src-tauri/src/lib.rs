@@ -3,11 +3,14 @@
 mod agent;
 mod extras;
 mod files;
+mod gmail;
 mod html;
 mod hwp;
 mod keychain;
 mod locked;
+mod mcp;
 mod organize;
+mod remote;
 
 use std::sync::Arc;
 
@@ -30,6 +33,8 @@ use tauri::{AppHandle, Emitter, Manager, State};
 struct AppState {
     store: Arc<Store>,
     credentials: Arc<keychain::Keychain>,
+    /// Google 로그인 계정의 접근 토큰을 내주는 보관소 (엔진이 쓴다)
+    tokens: Arc<gmail::TokenStore>,
     engine: Engine,
     /// 받은 원문·첨부를 잠시 두는 곳 (지워져도 다시 받으면 된다)
     cache_dir: std::path::PathBuf,
@@ -97,6 +102,8 @@ struct AccountView {
     account: Account,
     unread: u32,
     sync: Option<SyncState>,
+    /// Google 로그인으로 이은 계정인가 (앱 비밀번호가 아니라)
+    oauth: bool,
 }
 
 #[tauri::command]
@@ -108,6 +115,7 @@ fn list_accounts(state: State<'_, AppState>) -> CmdResult<Vec<AccountView>> {
         .map(|account| AccountView {
             unread: unread.iter().find(|(id, _)| *id == account.id).map_or(0, |(_, n)| *n),
             sync: state.engine.state(account.id),
+            oauth: state.credentials.get(SecretKind::MailPassword(account.id)).ok().flatten().is_some_and(|s| gmail::is_oauth_secret(&s)),
             account,
         })
         .collect())
@@ -204,7 +212,7 @@ async fn add_account(state: State<'_, AppState>, input: AddAccountInput) -> CmdR
 #[tauri::command]
 fn remove_account(state: State<'_, AppState>, account_id: AccountId) -> CmdResult<()> {
     state.engine.stop(account_id);
-    state.credentials.delete(SecretKind::MailPassword(account_id)).map_err(text)?;
+    state.tokens.delete(SecretKind::MailPassword(account_id)).map_err(text)?;
     state.store.delete_account(account_id).map_err(text)
 }
 
@@ -1026,13 +1034,14 @@ fn setup(app: &tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     extras::apply_restore(&dir);
     let store = Arc::new(Store::open(&dir.join("mail.sqlite"))?);
     let credentials = Arc::new(keychain::Keychain::default());
-    let engine = Engine::new(store.clone(), credentials.clone(), Arc::new(UiObserver(app.handle().clone())))?;
+    let tokens = Arc::new(gmail::TokenStore::new(credentials.clone(), store.clone()));
+    let engine = Engine::new(store.clone(), tokens.clone(), Arc::new(UiObserver(app.handle().clone())))?;
     for account in store.list_accounts()? {
         engine.start(account);
     }
     let cache_dir = app.path().cache_dir()?.join("PJT-Email");
     tray(app)?;
-    app.manage(AppState { store, credentials, engine, cache_dir, drafts: Default::default(), locked: Default::default(), ai_error: Default::default() });
+    app.manage(AppState { store, credentials, tokens, engine, cache_dir, drafts: Default::default(), locked: Default::default(), ai_error: Default::default() });
     // 보낼 편지함(예약 발송·발송 취소)과 다시 볼 메일을 살피는 시계.
     tauri::async_runtime::spawn(extras::run_clock(app.handle().clone()));
     // 로그인할 때 자동으로 켜진 경우에는 창을 띄우지 않고 메뉴 막대에만 있는다.
@@ -1097,6 +1106,11 @@ fn guarded<R: tauri::Runtime>(
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
+/// 채팅 AI가 `--mcp`로 띄웠을 때: 창 없이 MCP 서버로만 돈다.
+pub fn run_mcp() -> i32 {
+    mcp::serve()
+}
+
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
@@ -1179,6 +1193,20 @@ pub fn run() {
             restore_message,
             extras::snooze,
             extras::unsnooze,
+            remote::remote_status,
+            remote::remote_save,
+            remote::remote_set_secret,
+            remote::remote_test,
+            remote::set_zone,
+            mcp::mcp_status,
+            mcp::mcp_set_enabled,
+            mcp::mcp_requests,
+            mcp::mcp_approve,
+            mcp::mcp_reject,
+            gmail::google_client,
+            gmail::google_save_client,
+            gmail::add_gmail_account,
+            gmail::gmail_relogin,
             list_image_senders,
             set_image_sender,
             extras::side_counts,

@@ -408,6 +408,8 @@ pub async fn on_new_mail(app: AppHandle, account_id: AccountId, new_messages: Ve
     }
     let Ok(mut run) = Run::new(state, true) else { return };
     let mut to_notify = Vec::new();
+    // 원격 알림(Slack·Telegram)은 "중요"로 분류된 메일만.
+    let mut important = Vec::new();
     let mut changed = false;
     for mail in mails.iter().filter(|m| now - m.date < NEW_MAIL_WINDOW) {
         match run.one(state, mail).await {
@@ -415,6 +417,9 @@ pub async fn on_new_mail(app: AppHandle, account_id: AccountId, new_messages: Ve
                 changed = true;
                 if is_fresh(mail) && !quarantined && pipeline::worth_notifying(&classification) {
                     to_notify.push(mail);
+                    if classification.category == Category::Important {
+                        important.push(mail);
+                    }
                 }
             }
             // 분류하지 못한 메일은 놓치지 않도록 알린다.
@@ -423,6 +428,7 @@ pub async fn on_new_mail(app: AppHandle, account_id: AccountId, new_messages: Ve
         }
     }
     notify(&app, state, account_id, &to_notify);
+    crate::remote::on_important(state, account_id, &important).await;
     if changed {
         let _ = app.emit("mail-changed", MailEvent { account_id, new_count: 0 });
     }

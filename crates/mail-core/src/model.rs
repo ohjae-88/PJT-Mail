@@ -547,3 +547,22 @@ pub struct AiUsage {
     pub input_tokens: u64,
     pub output_tokens: u64,
 }
+
+/// 채팅 AI(MCP)가 올린 요청 한 건. 사용자가 앱에서 승인해야만 실행된다.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct McpRequest {
+    pub id: i64,
+    /// trash / move / mark / send
+    pub kind: String,
+    pub account_id: AccountId,
+    pub summary: String,
+    pub reason: String,
+    /// 요청 내용 (JSON 글자열)
+    pub payload: String,
+    /// pending / done / rejected / failed
+    pub state: String,
+    pub note: String,
+    pub created: i64,
+    pub decided: Option<i64>,
+}

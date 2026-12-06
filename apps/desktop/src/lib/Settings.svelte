@@ -4,6 +4,7 @@
   import { api, CATEGORY_NAME, type Account, type AgentAction, type AgentRule, type AiStatus, type Provider } from './api';
   import { fullTime } from './format';
   import Backup from './Backup.svelte';
+  import Outside from './Outside.svelte';
 
   let { accounts, onchange }: {
     accounts: Account[];
@@ -418,6 +419,7 @@
       {/if}
     </div>
   {/if}
+  <Outside {accounts} {onchange} />
 </section>
 
 <style>

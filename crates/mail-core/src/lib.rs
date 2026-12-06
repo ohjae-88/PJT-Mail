@@ -19,3 +19,4 @@ pub const SCHEMA_V4_SQL: &str = include_str!("schema_v4.sql");
 /// v4 → v5에서 바꾸는 표.
 pub const SCHEMA_V5_SQL: &str = include_str!("schema_v5.sql");
 pub const SCHEMA_V6_SQL: &str = include_str!("schema_v6.sql");
+pub const SCHEMA_V7_SQL: &str = include_str!("schema_v7.sql");

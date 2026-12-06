@@ -31,6 +31,18 @@ fn ai_key_slot(provider: &str) -> AccountId {
     }
 }
 
+/// 그 밖의 비밀 값도 같은 묶음에 둔다. `None`이면 묶음이 아니라 따로 둔 항목이다.
+fn shared_slot(kind: SecretKind) -> Option<AccountId> {
+    match kind {
+        SecretKind::AiApiKey(p) => Some(ai_key_slot(p)),
+        SecretKind::RemoteNotify("slack") => Some(-10),
+        SecretKind::RemoteNotify("telegram") => Some(-11),
+        SecretKind::RemoteNotify(_) => Some(-19),
+        SecretKind::OAuthClientSecret => Some(-20),
+        SecretKind::MailPassword(_) | SecretKind::VaultKey(_) => None,
+    }
+}
+
 #[derive(Default)]
 pub struct Keychain {
     /// `None`이면 아직 Keychain에서 읽지 않은 것.
@@ -47,6 +59,9 @@ fn entry(kind: SecretKind) -> Result<Entry, PlatformError> {
         SecretKind::MailPassword(account_id) => format!("mail-password:{account_id}"),
         SecretKind::AiApiKey(provider) => format!("ai-api-key:{provider}"),
         SecretKind::VaultKey(id) => format!("vault-key:{id}"),
+        // 아래 둘은 묶음에만 둔다. 이 이름은 쓰이지 않는다.
+        SecretKind::RemoteNotify(name) => format!("remote-notify:{name}"),
+        SecretKind::OAuthClientSecret => "oauth-client-secret".to_string(),
     };
     item(&name)
 }
@@ -151,24 +166,30 @@ impl CredentialStore for Keychain {
     fn get(&self, kind: SecretKind) -> Result<Option<String>, PlatformError> {
         match kind {
             SecretKind::MailPassword(id) => self.mail_password(id),
-            SecretKind::AiApiKey(p) => Ok(self.bundle()?.as_ref().and_then(|b| b.get(&ai_key_slot(p)).cloned())),
-            _ => read(&entry(kind)?),
+            _ => match shared_slot(kind) {
+                Some(slot) => Ok(self.bundle()?.as_ref().and_then(|b| b.get(&slot).cloned())),
+                None => read(&entry(kind)?),
+            },
         }
     }
 
     fn set(&self, kind: SecretKind, secret: &str) -> Result<(), PlatformError> {
         match kind {
             SecretKind::MailPassword(id) => self.set_mail_password(id, secret),
-            SecretKind::AiApiKey(p) => self.set_mail_password(ai_key_slot(p), secret),
-            _ => entry(kind)?.set_password(secret).map_err(err),
+            _ => match shared_slot(kind) {
+                Some(slot) => self.set_mail_password(slot, secret),
+                None => entry(kind)?.set_password(secret).map_err(err),
+            },
         }
     }
 
     fn delete(&self, kind: SecretKind) -> Result<(), PlatformError> {
         match kind {
             SecretKind::MailPassword(id) => self.delete_mail_password(id),
-            SecretKind::AiApiKey(p) => self.delete_mail_password(ai_key_slot(p)),
-            _ => remove(&entry(kind)?),
+            _ => match shared_slot(kind) {
+                Some(slot) => self.delete_mail_password(slot),
+                None => remove(&entry(kind)?),
+            },
         }
     }
 }
@@ -194,6 +215,11 @@ mod tests {
         assert_eq!(unique.len(), slots.len());
         assert_eq!(ai_key_slot("claude"), 0, "전에 넣어 둔 Claude 키를 그대로 읽는다");
         assert!(slots.iter().all(|s| *s <= 0), "계정 번호(1부터)와 겹치지 않는다");
+        // 원격 알림·Google 로그인 값도 AI 키와 겹치지 않는 자리에 둔다.
+        for kind in [SecretKind::RemoteNotify("slack"), SecretKind::RemoteNotify("telegram"), SecretKind::OAuthClientSecret] {
+            let slot = shared_slot(kind).unwrap();
+            assert!(slot < 0 && !slots.contains(&slot));
+        }
     }
 
     #[test]

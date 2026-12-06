@@ -22,6 +22,7 @@ use tokio_rustls::rustls::pki_types::ServerName;
 use tokio_rustls::rustls::{ClientConfig, RootCertStore};
 use tokio_rustls::TlsConnector;
 
+use crate::auth::{self, Auth};
 use crate::parse;
 
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(30);
@@ -45,8 +46,13 @@ pub enum SyncError {
     Tls(String),
     #[error("로그인하지 못했습니다. 아이디와 비밀번호(앱 비밀번호), IMAP 사용 설정을 확인하세요. 서버 응답: {0}")]
     Login(String),
+    #[error("Google 로그인이 만료되었거나 거절되었습니다. 계정 화면에서 다시 로그인해 주세요. 서버 응답: {0}")]
+    OAuthLogin(String),
     #[error("저장된 비밀번호가 없습니다. 계정을 다시 등록하세요")]
     NoPassword,
+    /// 비밀 값을 꺼내지 못했다 (Keychain 오류, 로그인 토큰을 새로 받지 못함)
+    #[error("{0}")]
+    Secret(String),
     #[error("받은편지함을 찾을 수 없습니다")]
     NoInbox,
     #[error("메일 서버 오류: {0}")]
@@ -85,7 +91,7 @@ impl SyncError {
 
     /// 다시 시도해도 소용없는 오류인가 (비밀번호가 틀림 등).
     pub fn is_auth(&self) -> bool {
-        matches!(self, SyncError::Login(_) | SyncError::NoPassword)
+        matches!(self, SyncError::Login(_) | SyncError::OAuthLogin(_) | SyncError::NoPassword | SyncError::Secret(_))
     }
 }
 
@@ -126,7 +132,24 @@ async fn connect_inner(endpoint: &ServerEndpoint, username: &str, password: &str
         // 서버 인사말(* OK ...)을 먼저 읽는다.
         client.read_response().await.map_err(connect_err)?;
     }
-    client.login(username, password).await.map_err(|(e, _)| SyncError::Login(e.to_string()))
+    match auth::parse(password) {
+        Auth::Password(password) => client.login(username, password).await.map_err(|(e, _)| SyncError::Login(e.to_string())),
+        Auth::Bearer(token) => client
+            .authenticate("XOAUTH2", XOAuth2(auth::xoauth2(username, token)))
+            .await
+            .map_err(|(e, _)| SyncError::OAuthLogin(e.to_string())),
+    }
+}
+
+/// XOAUTH2 응답. 서버가 거절하며 까닭을 보내오면 빈 답으로 마무리한다(그래야 서버가 오류를 돌려준다).
+struct XOAuth2(String);
+
+impl async_imap::Authenticator for XOAuth2 {
+    type Response = String;
+
+    fn process(&mut self, _challenge: &[u8]) -> Self::Response {
+        std::mem::take(&mut self.0)
+    }
 }
 
 fn tls_connector() -> Result<TlsConnector> {

@@ -60,11 +60,20 @@ pub struct Counts {
     snoozed: u32,
     /// 보낼 편지함에 있는 메일 수
     outbox: u32,
+    /// 채팅 AI가 올려 승인을 기다리는 요청 수
+    approvals: u32,
+    /// 채팅 AI 연결(MCP)을 켰는가
+    mcp_on: bool,
 }
 
 #[tauri::command]
 pub fn side_counts(state: State<'_, AppState>) -> CmdResult<Counts> {
-    Ok(Counts { snoozed: state.store.snoozed_count(now_secs()).map_err(text)?, outbox: state.store.list_outbox().map_err(text)?.len() as u32 })
+    Ok(Counts {
+        snoozed: state.store.snoozed_count(now_secs()).map_err(text)?,
+        outbox: state.store.list_outbox().map_err(text)?.len() as u32,
+        approvals: state.store.pending_mcp_count().map_err(text)?,
+        mcp_on: state.store.setting(mail_mcp::KEY_ENABLED).map_err(text)?.as_deref() == Some("1"),
+    })
 }
 
 // ───────── 템플릿 ─────────
@@ -117,6 +126,11 @@ struct OutboxEvent {
 /// `send_at`이 없으면 곧(취소할 시간을 두고) 나가고, 있으면 그 시각에 나간다.
 #[tauri::command]
 pub fn queue_mail(app: AppHandle, state: State<'_, AppState>, input: SendInput, draft_json: String, send_at: Option<i64>) -> CmdResult<Queued> {
+    enqueue(&app, &state, input, draft_json, send_at)
+}
+
+/// 보낼 편지함에 넣는다. 부르는 곳은 둘뿐이다: 사용자의 "보내기", 사용자가 승인한 채팅 AI의 보내기 요청.
+pub fn enqueue(app: &AppHandle, state: &AppState, input: SendInput, draft_json: String, send_at: Option<i64>) -> CmdResult<Queued> {
     let now = now_secs();
     state.store.get_account(input.account_id).map_err(text)?.ok_or("보내는 계정을 찾을 수 없습니다.")?;
     if input.to.is_empty() && input.cc.is_empty() && input.bcc.is_empty() {
@@ -197,10 +211,15 @@ pub async fn run_clock(app: AppHandle) {
     // 앱이 꺼져 있던 동안 때를 놓친 메일은 혼자 보내지 않는다. 보낼 편지함에서 물어본다.
     let _ = app.state::<AppState>().store.hold_overdue_outbox(now_secs());
     let mut tick = 0u32;
+    // 채팅 AI가 올린 승인 요청 수 (늘면 알린다)
+    let mut pending_requests = app.state::<AppState>().store.pending_mcp_count().unwrap_or(0);
     loop {
         flush_outbox(&app).await;
         if tick % 15 == 0 {
             wake_snoozed(&app);
+        }
+        if tick % 3 == 0 {
+            crate::mcp::watch(&app, &mut pending_requests);
         }
         tick = tick.wrapping_add(1);
         tokio::time::sleep(Duration::from_secs(1)).await;

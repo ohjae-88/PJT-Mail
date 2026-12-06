@@ -902,6 +902,7 @@ dependencies = [
  "keyring",
  "mail-agent",
  "mail-core",
+ "mail-mcp",
  "mail-sync",
  "serde",
  "serde_json",
@@ -2533,6 +2534,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "mail-mcp"
+version = "0.1.0"
+dependencies = [
+ "mail-core",
+ "serde_json",
+]
+
+[[package]]
 name = "mail-parser"
 version = "1.0.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2555,8 +2564,11 @@ dependencies = [
  "lettre",
  "mail-core",
  "mail-parser",
+ "reqwest",
+ "ring",
  "rustls",
  "serde",
+ "serde_json",
  "thiserror 2.0.21",
  "tokio",
  "tokio-rustls",

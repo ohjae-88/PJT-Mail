@@ -21,7 +21,7 @@ pub enum StoreError {
 
 pub type Result<T> = std::result::Result<T, StoreError>;
 
-const SCHEMA_VERSION: i64 = 6;
+const SCHEMA_VERSION: i64 = 7;
 
 pub struct Store {
     conn: Mutex<Connection>,
@@ -46,13 +46,14 @@ impl Store {
             )));
         }
         // 낮은 판에서 차례로 올린다. 한 판은 통째로 되거나 안 된다.
-        let steps: [(i64, &str); 6] = [
+        let steps: [(i64, &str); 7] = [
             (1, crate::SCHEMA_SQL),
             (2, crate::SCHEMA_V2_SQL),
             (3, crate::SCHEMA_V3_SQL),
             (4, crate::SCHEMA_V4_SQL),
             (5, crate::SCHEMA_V5_SQL),
             (6, crate::SCHEMA_V6_SQL),
+            (7, crate::SCHEMA_V7_SQL),
         ];
         for (target, sql) in steps {
             if version < target {
@@ -718,6 +719,49 @@ impl Store {
 
     // ───────── 보낼 편지함 ─────────
 
+    // ───────── 채팅 AI(MCP)가 올린 요청 ─────────
+
+    /// 요청을 승인 대기로 넣는다.
+    pub fn push_mcp_request(&self, kind: &str, account_id: AccountId, summary: &str, reason: &str, payload: &str, now: i64) -> Result<i64> {
+        let conn = self.conn();
+        conn.execute(
+            "INSERT INTO mcp_requests (kind, account_id, summary, reason, payload, created) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+            params![kind, account_id, summary, reason, payload, now],
+        )?;
+        Ok(conn.last_insert_rowid())
+    }
+
+    pub fn get_mcp_request(&self, id: i64) -> Result<Option<McpRequest>> {
+        Ok(self.conn().query_row(&format!("SELECT {MCP_COLS} FROM mcp_requests WHERE id = ?1"), [id], mcp_from_row).optional()?)
+    }
+
+    /// 승인 대기 중인 것을 먼저, 그 뒤로 최근에 끝난 것을 `limit`건까지.
+    pub fn list_mcp_requests(&self, limit: u32) -> Result<Vec<McpRequest>> {
+        let conn = self.conn();
+        let mut stmt = conn.prepare(&format!("SELECT {MCP_COLS} FROM mcp_requests ORDER BY (state = 'pending') DESC, id DESC LIMIT ?1"))?;
+        let rows = stmt.query_map([limit], mcp_from_row)?;
+        Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+    }
+
+    pub fn pending_mcp_count(&self) -> Result<u32> {
+        Ok(self.conn().query_row("SELECT COUNT(*) FROM mcp_requests WHERE state = 'pending'", [], |r| r.get(0))?)
+    }
+
+    /// 승인 대기 중인 요청을 집는다(한 번만 집힌다): 대기 중이었으면 `state`로 바꾸고 true.
+    pub fn decide_mcp_request(&self, id: i64, state: &str, note: &str, now: i64) -> Result<bool> {
+        let changed = self.conn().execute(
+            "UPDATE mcp_requests SET state = ?2, note = ?3, decided = ?4 WHERE id = ?1 AND state = 'pending'",
+            params![id, state, note, now],
+        )?;
+        Ok(changed == 1)
+    }
+
+    /// 승인해 실행한 결과를 적는다.
+    pub fn finish_mcp_request(&self, id: i64, state: &str, note: &str) -> Result<()> {
+        self.conn().execute("UPDATE mcp_requests SET state = ?2, note = ?3 WHERE id = ?1", params![id, state, note])?;
+        Ok(())
+    }
+
     #[allow(clippy::too_many_arguments)]
     pub fn push_outbox(&self, account_id: AccountId, send_at: i64, subject: &str, recipients: &str, input_json: &str, draft_json: &str, now: i64) -> Result<i64> {
         let conn = self.conn();
@@ -1250,6 +1294,23 @@ fn account_from_row(r: &Row<'_>) -> rusqlite::Result<Result<Account>> {
         smtp: ServerEndpoint { host: r.get(8)?, port: r.get(9)?, security: smtp_security },
         ai_external_disabled: r.get(11)?,
     }))
+}
+
+const MCP_COLS: &str = "id, kind, account_id, summary, reason, payload, state, note, created, decided";
+
+fn mcp_from_row(r: &Row<'_>) -> rusqlite::Result<McpRequest> {
+    Ok(McpRequest {
+        id: r.get(0)?,
+        kind: r.get(1)?,
+        account_id: r.get(2)?,
+        summary: r.get(3)?,
+        reason: r.get(4)?,
+        payload: r.get(5)?,
+        state: r.get(6)?,
+        note: r.get(7)?,
+        created: r.get(8)?,
+        decided: r.get(9)?,
+    })
 }
 
 const ACTION_COLS: &str = "id, account_id, msg_key, kind, actor, sender, subject, detail, created, undone, origin";
@@ -1840,6 +1901,28 @@ mod tests {
         assert_eq!(store.list_actions(10).unwrap()[0].origin, "INBOX");
         assert!(!store.list_folders(1).unwrap()[0].pinned);
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_request_from_chat_waits_and_is_decided_only_once() {
+        let store = Store::open_in_memory().unwrap();
+        let account = store.insert_account(&new_account("회사", "a@example.com")).unwrap();
+        let id = store.push_mcp_request("trash", account.id, "메일 2통을 휴지통으로", "광고", "{\"ids\":[1,2]}", 100).unwrap();
+        assert_eq!(store.pending_mcp_count().unwrap(), 1);
+        let got = store.get_mcp_request(id).unwrap().unwrap();
+        assert_eq!((got.state.as_str(), got.kind.as_str(), got.decided), ("pending", "trash", None));
+        // 승인은 한 번만 집힌다(두 번 실행되지 않는다).
+        assert!(store.decide_mcp_request(id, "done", "", 200).unwrap());
+        assert!(!store.decide_mcp_request(id, "rejected", "", 300).unwrap());
+        store.finish_mcp_request(id, "failed", "연결 안 됨").unwrap();
+        let got = store.get_mcp_request(id).unwrap().unwrap();
+        assert_eq!((got.state.as_str(), got.note.as_str(), got.decided), ("failed", "연결 안 됨", Some(200)));
+        assert_eq!(store.pending_mcp_count().unwrap(), 0);
+        // 대기 중인 것이 목록 맨 앞에 온다.
+        let later = store.push_mcp_request("send", account.id, "메일 보내기", "", "{}", 400).unwrap();
+        assert_eq!(store.list_mcp_requests(10).unwrap().iter().map(|r| r.id).collect::<Vec<_>>(), vec![later, id]);
+        // 모르는 종류는 들어가지 않는다.
+        assert!(store.push_mcp_request("purge", account.id, "", "", "{}", 1).is_err());
     }
 
     #[test]

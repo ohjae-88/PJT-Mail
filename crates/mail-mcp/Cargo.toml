@@ -1,0 +1,11 @@
+[package]
+name = "mail-mcp"
+description = "채팅 AI가 메일을 찾고 읽게 해 주는 MCP 서버. 바꾸는 일은 요청만 올리고, 실행은 사용자가 앱에서 승인한 뒤에 앱이 한다"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+mail-core.workspace = true
+serde_json = "1.0.154"

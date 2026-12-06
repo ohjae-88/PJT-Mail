@@ -28,6 +28,10 @@ pub enum SecretKind {
     AiApiKey(&'static str),
     /// 잠긴 문서를 여는 열쇠 값 (사업자등록번호 등). 숫자는 보관함 항목의 번호
     VaultKey(i64),
+    /// 원격 알림을 보낼 곳의 비밀 값. "slack"은 웹훅 주소, "telegram"은 봇 토큰
+    RemoteNotify(&'static str),
+    /// Google 로그인(OAuth)에 쓰는 클라이언트 보안 비밀
+    OAuthClientSecret,
 }
 
 /// 비밀번호·API 키 보관소. DB나 설정 파일에는 절대 비밀 값을 쓰지 않는다.

@@ -21,6 +21,54 @@ export interface Account {
   aiExternalDisabled: boolean;
   unread: number;
   sync: SyncState | null;
+  /** Google 로그인으로 이은 계정 (앱 비밀번호가 아니라) */
+  oauth: boolean;
+}
+
+/** 원격 알림(Slack·Telegram) 설정. 주소·토큰은 여기 없다(Keychain에만 있다). */
+export interface RemoteSettings {
+  slack: boolean;
+  telegram: boolean;
+  /** Telegram 대화방 번호 */
+  chatId: string;
+  /** 알릴 계정 */
+  accounts: number[];
+  quiet: boolean;
+  /** "22:00" */
+  quietFrom: string;
+  quietTo: string;
+}
+export interface RemoteStatus extends RemoteSettings { slackSet: boolean; telegramSet: boolean }
+export type RemoteChannel = 'slack' | 'telegram';
+
+export interface GoogleClient { clientId: string; secretSet: boolean }
+
+export interface McpStatus {
+  enabled: boolean;
+  /** 채팅 AI 쪽 설정에 적을 프로그램 자리 */
+  program: string;
+  pending: number;
+  openAccounts: string[];
+  closedAccounts: string[];
+}
+
+/** 채팅 AI가 올린 요청. 승인해야만 실행된다. */
+export interface McpRequest {
+  id: number;
+  kind: 'trash' | 'move' | 'mark' | 'send';
+  accountId: number;
+  account: string;
+  summary: string;
+  /** AI가 적은 까닭 */
+  reason: string;
+  state: 'pending' | 'done' | 'rejected' | 'failed';
+  note: string;
+  created: number;
+  decided: number | null;
+  mails: { id: number; sender: string; subject: string; date: number; folder: string }[];
+  /** 요청에 들었지만 지금은 없는 메일 수 */
+  missing: number;
+  letter: { to: string[]; cc: string[]; subject: string; body: string; replyTo: string | null } | null;
 }
 
 export interface Preset { name: string; imap: Endpoint; smtp: Endpoint; setupHint: string; needsLoginId: boolean }
@@ -388,7 +436,24 @@ export const api = {
   sendOutboxNow: (id: number) => invoke<void>('send_outbox_now', { id }),
   snooze: (ids: number[], until: number) => invoke<number>('snooze', { ids, until }),
   unsnooze: (ids: number[]) => invoke<void>('unsnooze', { ids }),
-  sideCounts: () => invoke<{ snoozed: number; outbox: number }>('side_counts'),
+  sideCounts: () => invoke<{ snoozed: number; outbox: number; approvals: number; mcpOn: boolean }>('side_counts'),
+  remoteStatus: () => invoke<RemoteStatus>('remote_status'),
+  remoteSave: (settings: RemoteSettings) => invoke<void>('remote_save', { settings }),
+  /** 웹훅 주소·봇 토큰을 Keychain에 넣는다. 빈 값이면 지운다 */
+  remoteSetSecret: (channelName: RemoteChannel, value: string) => invoke<void>('remote_set_secret', { channelName, value }),
+  remoteTest: (channelName: RemoteChannel) => invoke<string>('remote_test', { channelName }),
+  /** 이 컴퓨터의 시간대를 알려 준다 (UTC보다 몇 분 빠른가) */
+  setZone: (minutes: number) => invoke<void>('set_zone', { minutes }),
+  googleClient: () => invoke<GoogleClient>('google_client'),
+  googleSaveClient: (clientId: string, secret: string) => invoke<void>('google_save_client', { clientId, secret }),
+  /** 브라우저에서 Google 로그인을 마칠 때까지 기다린다 */
+  addGmailAccount: (input: { label: string; email: string; displayName: string }) => invoke<Account>('add_gmail_account', { input }),
+  gmailRelogin: (accountId: number) => invoke<void>('gmail_relogin', { accountId }),
+  mcpStatus: () => invoke<McpStatus>('mcp_status'),
+  mcpSetEnabled: (on: boolean) => invoke<void>('mcp_set_enabled', { on }),
+  mcpRequests: () => invoke<McpRequest[]>('mcp_requests'),
+  mcpApprove: (id: number) => invoke<string>('mcp_approve', { id }),
+  mcpReject: (id: number) => invoke<void>('mcp_reject', { id }),
   listTemplates: () => invoke<Template[]>('list_templates'),
   saveTemplate: (template: Template) => invoke<Template>('save_template', { template }),
   deleteTemplate: (id: number) => invoke<void>('delete_template', { id }),
@@ -426,6 +491,11 @@ export function emptySignature(): SignatureData {
 
 export function onMailChanged(fn: (e: { accountId: number; newCount: number }) => void): Promise<UnlistenFn> {
   return listen<{ accountId: number; newCount: number }>('mail-changed', (e) => fn(e.payload));
+}
+
+/** 승인을 기다리는 요청 수가 바뀌었다 */
+export function onMcp(fn: (pending: number) => void): Promise<UnlistenFn> {
+  return listen<number>('mcp-changed', (e) => fn(e.payload));
 }
 
 export function onOutbox(fn: (e: OutboxEvent) => void): Promise<UnlistenFn> {

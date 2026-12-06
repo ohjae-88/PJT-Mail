@@ -21,5 +21,6 @@ mod openai;
 pub mod organize;
 pub mod pipeline;
 pub mod provider;
+pub mod remote;
 pub mod rules;
 pub mod search;

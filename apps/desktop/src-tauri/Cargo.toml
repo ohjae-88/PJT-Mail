@@ -26,6 +26,7 @@ serde_json = "1"
 mail-core.workspace = true
 mail-sync.workspace = true
 mail-agent.workspace = true
+mail-mcp.workspace = true
 ammonia = "4.2.6"
 tokio = { version = "1.54.1", features = ["rt-multi-thread", "sync", "time", "macros"] }
 keyring = "4.2.0"

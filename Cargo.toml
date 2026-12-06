@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/mail-core", "crates/mail-sync", "crates/mail-agent", "apps/desktop/src-tauri"]
+members = ["crates/mail-core", "crates/mail-sync", "crates/mail-agent", "crates/mail-mcp", "apps/desktop/src-tauri"]
 
 [workspace.package]
 version = "0.1.0"
@@ -12,6 +12,7 @@ publish = false
 mail-core = { path = "crates/mail-core" }
 mail-sync = { path = "crates/mail-sync" }
 mail-agent = { path = "crates/mail-agent" }
+mail-mcp = { path = "crates/mail-mcp" }
 
 # 배포 빌드 크기 최적화 (https://tauri.app/concept/size/)
 [profile.release]

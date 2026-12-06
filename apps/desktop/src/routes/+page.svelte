@@ -12,10 +12,11 @@
   import ContextMenu, { type MenuItem } from '$lib/ContextMenu.svelte';
   import Organize from '$lib/Organize.svelte';
   import Outbox from '$lib/Outbox.svelte';
+  import Approvals from '$lib/Approvals.svelte';
   import Templates from '$lib/Templates.svelte';
   import { draftFor, type ComposeKind } from '$lib/compose';
   import { openComposeWindow, openMailWindow } from '$lib/popout';
-  import { api, CATEGORY_NAME, CATEGORY_TAG, folderName, onMailChanged, onOutbox, onSyncState, type SearchFilters, type Account, type BulkAction, type Category, type Draft, type Folder, type ListQuery, type MessageSummary, type MessageView } from '$lib/api';
+  import { api, CATEGORY_NAME, CATEGORY_TAG, folderName, onMailChanged, onMcp, onOutbox, onSyncState, type SearchFilters, type Account, type BulkAction, type Category, type Draft, type Folder, type ListQuery, type MessageSummary, type MessageView } from '$lib/api';
   import { dayName, dayStart, fullTime, listTime, localInput, today } from '$lib/format';
   import { getMode, modeFlip, subscribe } from '$lib/mode';
 
@@ -87,10 +88,15 @@
   let error = $state('');
   let mode = $state(getMode());
   /** 가운데에 보이는 화면 */
-  let view = $state<'mail' | 'book' | 'sign' | 'vault' | 'drafts' | 'settings' | 'quarantine' | 'outbox' | 'templates'>('mail');
+  let view = $state<'mail' | 'book' | 'sign' | 'vault' | 'drafts' | 'settings' | 'quarantine' | 'outbox' | 'templates' | 'approvals'>('mail');
   /** 미뤄 둔 메일 수, 보낼 편지함의 메일 수 */
   let snoozedCount = $state(0);
   let outboxCount = $state(0);
+  /** 채팅 AI가 올려 승인을 기다리는 요청 수, 채팅 AI 연결을 켰는가 */
+  let approvals = $state(0);
+  let mcpOn = $state(false);
+  /** Google 로그인을 다시 하는 중인 계정 */
+  let relogging = $state(false);
   /** "다시 볼 메일"(미뤄 둔 메일)을 보는 중 */
   let snoozedView = $state(false);
   /** 다시 볼 시각을 직접 정하는 중인 메일과 고른 시각 */
@@ -165,6 +171,20 @@
   }
 
   /** 보낼 편지함에서 꺼낸 메일을 쓰기 창에 연다 */
+  /** Google 로그인 계정: 브라우저에서 다시 로그인한다. */
+  async function relogin(accountId: number) {
+    relogging = true;
+    try {
+      await api.gmailRelogin(accountId);
+      say('다시 로그인했습니다.');
+      await refresh();
+    } catch (e) {
+      error = String(e);
+    } finally {
+      relogging = false;
+    }
+  }
+
   function reopen(back: Draft) {
     if (back.accountId !== null && !byId.has(back.accountId)) back.accountId = accounts[0]?.id ?? null;
     draft = { ...back, id: null };
@@ -578,6 +598,8 @@
     const [drafts, waiting, ai, side] = await Promise.all([api.listDrafts(), api.pendingCount(), api.aiStatus(), api.sideCounts()]);
     snoozedCount = side.snoozed;
     outboxCount = side.outbox;
+    approvals = side.approvals;
+    mcpOn = side.mcpOn;
     aiReady = ai.hasKey;
     clock = Math.floor(Date.now() / 1000);
     draftCount = drafts.length;
@@ -707,9 +729,15 @@
 
   onMount(() => {
     void refresh();
+    // 방해 금지 시간과 날짜 검색이 이 컴퓨터의 시각으로 맞도록 시간대를 알려 둔다.
+    void api.setZone(-new Date().getTimezoneOffset()).catch(() => {});
     const stopMode = subscribe((m) => (mode = m));
     const stops = [
       onMailChanged(() => void refresh()),
+      onMcp((count) => {
+        if (count > approvals) say('채팅 AI가 메일 작업을 요청했습니다. "승인 대기"에서 확인해 주세요.');
+        approvals = count;
+      }),
       onOutbox((e) => {
         if (e.queued) {
           if (e.queued.scheduled) say(`${fullTime(e.queued.sendAt)}에 보내도록 예약했습니다.`);
@@ -791,6 +819,13 @@
       </a>
     {/if}
 
+    {#if mcpOn || approvals || view === 'approvals'}
+      <!-- svelte-ignore a11y_missing_attribute -->
+      <a class:on={view === 'approvals'} role="button" tabindex="0" onclick={() => (view = 'approvals')} onkeydown={(e) => e.key === 'Enter' && (view = 'approvals')}>
+        승인 대기<span class="n">{approvals || ''}</span>
+      </a>
+    {/if}
+
     {#if accounts.length && (aiOn || quarantined)}
       <!-- svelte-ignore a11y_missing_attribute -->
       <a class:on={view === 'quarantine'} role="button" tabindex="0" onclick={() => (view = 'quarantine')} onkeydown={(e) => e.key === 'Enter' && (view = 'quarantine')}>
@@ -855,6 +890,8 @@
     <Outbox {accounts} onedit={reopen} onchange={() => void loadAccounts()} />
   {:else if view === 'templates'}
     <Templates />
+  {:else if view === 'approvals'}
+    <Approvals onchange={() => void refresh()} />
   {/if}
   <section class="view mail" class:reading={openId !== null} hidden={view !== 'mail'}>
     <div class="list">
@@ -908,6 +945,9 @@
             {/if}
             {#if pickedAccount && !wide}
               <span class="spacer"></span>
+              {#if pickedAccount.oauth}
+                <button class="btn btn-text btn-sm" disabled={relogging} title="Google 로그인이 만료됐을 때 브라우저에서 다시 로그인합니다" onclick={() => relogin(pickedAccount.id)}>{relogging ? '브라우저에서 로그인 중…' : 'Google 다시 로그인'}</button>
+              {/if}
               <button class="btn btn-text btn-sm del" onclick={() => (removing = pickedAccount)}>이 계정 지우기</button>
             {/if}
           </div>
