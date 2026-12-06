@@ -224,7 +224,41 @@ struct MessageView {
     message: MessageFull,
     /// 정화한 HTML 문서 (iframe srcdoc용). 글만 있는 메일이면 없다.
     safe_html: Option<String>,
+    /// 막아 둔 바깥 그림이 있다 (보여 주고 있으면 false)
     has_remote_images: bool,
+}
+
+/// 바깥 그림을 항상 보여 줄 발신자 주소(소문자)를 적어 두는 설정 칸.
+const IMAGE_SENDERS: &str = "images.trusted";
+
+fn image_senders(state: &AppState) -> Vec<String> {
+    state.store.setting(IMAGE_SENDERS).ok().flatten().and_then(|json| serde_json::from_str(&json).ok()).unwrap_or_default()
+}
+
+fn save_image_senders(state: &AppState, list: &[String]) -> CmdResult<()> {
+    state.store.set_setting(IMAGE_SENDERS, &serde_json::to_string(list).map_err(text)?).map_err(text)
+}
+
+#[tauri::command]
+fn list_image_senders(state: State<'_, AppState>) -> Vec<String> {
+    image_senders(&state)
+}
+
+/// 이 발신자의 메일은 바깥 그림을 항상 보여 준다 (`on`이 false면 다시 막는다).
+#[tauri::command]
+fn set_image_sender(state: State<'_, AppState>, email: String, on: bool) -> CmdResult<Vec<String>> {
+    let email = email.trim().to_lowercase();
+    if email.is_empty() || !email.contains('@') {
+        return Err("발신자 주소가 없습니다.".into());
+    }
+    let mut list = image_senders(&state);
+    list.retain(|e| *e != email);
+    if on {
+        list.push(email);
+        list.sort();
+    }
+    save_image_senders(&state, &list)?;
+    Ok(list)
 }
 
 #[tauri::command]
@@ -238,10 +272,12 @@ async fn open_message(
     };
     extras::seen_again(&state, id);
     // 정화하지 않은 HTML은 화면으로 보내지 않는다.
-    let safe = message.body_html.take().map(|raw| html::sanitize(&raw, allow_remote_images));
+    let sender = message.summary.from.as_ref().map(|a| a.email.to_lowercase()).unwrap_or_default();
+    let allow = allow_remote_images || (!sender.is_empty() && image_senders(&state).contains(&sender));
+    let safe = message.body_html.take().map(|raw| html::sanitize(&raw, allow));
     Ok(Some(MessageView {
         message,
-        has_remote_images: safe.as_ref().is_some_and(|s| s.has_remote_images),
+        has_remote_images: !allow && safe.as_ref().is_some_and(|s| s.has_remote_images),
         safe_html: safe.map(|s| s.document),
     }))
 }
@@ -1143,6 +1179,8 @@ pub fn run() {
             restore_message,
             extras::snooze,
             extras::unsnooze,
+            list_image_senders,
+            set_image_sender,
             extras::side_counts,
             extras::list_templates,
             extras::save_template,

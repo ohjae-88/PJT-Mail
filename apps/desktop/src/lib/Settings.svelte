@@ -19,6 +19,8 @@
   let ai = $state<AiStatus | null>(null);
   let rules = $state<AgentRule[]>([]);
   let actions = $state<AgentAction[]>([]);
+  /** 바깥 그림을 항상 보여 주는 발신자 */
+  let imageSenders = $state<string[]>([]);
   let aiError = $state('');
   let aiNotice = $state('');
   /** 입력 중인 API 키. 저장하면 지우고, 저장된 키는 다시 보여 주지 않는다 */
@@ -55,6 +57,7 @@
   onMount(async () => {
     try {
       autostart = await api.autostartGet();
+      imageSenders = await api.listImageSenders();
       await loadAi();
     } catch (e) {
       error = String(e);
@@ -189,6 +192,22 @@
       </span>
     </label>
     {#if error}<div class="band fix top">{error}</div>{/if}
+  </div>
+
+  <div class="sec-name">메일 속 바깥 그림</div>
+  <div class="panel">
+    <b class="head">그림을 항상 보는 발신자</b>
+    <p class="muted note">바깥 그림은 보낸 곳이 읽음 여부를 알 수 없도록 막아 둡니다. 메일 위 안내의 "이 발신자 그림은 항상 보기"로 고른 발신자만 막지 않습니다.</p>
+    {#if imageSenders.length === 0}
+      <div class="muted">고른 발신자가 없습니다.</div>
+    {:else}
+      {#each imageSenders as email (email)}
+        <div class="img-sender">
+          <span>{email}</span>
+          <button class="btn btn-text btn-sm" onclick={async () => { try { imageSenders = await api.setImageSender(email, false); } catch (e) { error = String(e); } }}>다시 막기</button>
+        </div>
+      {/each}
+    {/if}
   </div>
 
   <Backup {accounts} />
@@ -414,6 +433,7 @@
   .row .muted { display: block; font-size: var(--fs-sm); line-height: 1.6; margin-top: 2px; }
   .row .muted.inline { display: inline; margin: 0; }
   .head { display: block; margin-bottom: 4px; }
+  .img-sender { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 4px 0; border-top: 1px solid var(--line-soft); }
   .note { margin: 0 0 12px; font-size: var(--fs-sm); line-height: 1.6; }
   .line { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
   .line .input { flex: 1 1 220px; min-width: 0; }

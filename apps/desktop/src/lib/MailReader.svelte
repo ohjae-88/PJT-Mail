@@ -1,7 +1,7 @@
 <script lang="ts">
   // 메일 한 통을 보여 준다. 본 창의 읽기 칸과 별도 창이 함께 쓴다.
   import AttachmentViewer from './AttachmentViewer.svelte';
-  import { CATEGORY_NAME, CATEGORY_TAG, SOURCE_NAME, type Account, type Category, type MessageSummary, type MessageView } from './api';
+  import { api, CATEGORY_NAME, CATEGORY_TAG, SOURCE_NAME, type Account, type Category, type MessageSummary, type MessageView } from './api';
   import type { ComposeKind } from './compose';
   import { fileSize, fullTime } from './format';
 
@@ -35,6 +35,18 @@
   let viewing = $state<number | null>(null);
 
   const s = $derived(mail.summary);
+
+  /** 이 발신자의 바깥 그림을 앞으로 막지 않게 적어 두고, 지금 메일도 그림과 함께 다시 연다. */
+  async function alwaysShow() {
+    const email = s.from?.email;
+    if (!email) return;
+    try {
+      await api.setImageSender(email, true);
+    } catch {
+      // 적어 두지 못해도 이번 메일의 그림은 보여 준다.
+    }
+    onshowimages();
+  }
   const c = $derived(mail.summary.classification);
   /** 직접 고를 수 있는 분류 (스팸은 "스팸으로" 단추로 한다) */
   const LABELS: Category[] = ['important', 'normal', 'bill', 'newsletter', 'notice'];
@@ -119,6 +131,9 @@
   <div class="band warn">
     바깥 그림을 막았습니다. 보낸 곳이 읽음 여부를 알 수 없게 하기 위함입니다.
     <button class="btn btn-text btn-sm" onclick={onshowimages}>그림 보기</button>
+    {#if s.from?.email}
+      <button class="btn btn-text btn-sm" title="{s.from.email}이(가) 보낸 메일은 앞으로 그림을 막지 않습니다. 설정에서 되돌릴 수 있습니다." onclick={alwaysShow}>이 발신자 그림은 항상 보기</button>
+    {/if}
   </div>
 {/if}
 

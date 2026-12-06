@@ -321,6 +321,9 @@ export const api = {
   addAccount: (input: NewAccountInput) => invoke<Account>('add_account', { input }),
   removeAccount: (accountId: number) => invoke<void>('remove_account', { accountId }),
   listMessages: (query: ListQuery) => invoke<MessageSummary[]>('list_messages', { query }),
+  /** 바깥 그림을 항상 보여 주는 발신자 주소 */
+  listImageSenders: () => invoke<string[]>('list_image_senders'),
+  setImageSender: (email: string, on: boolean) => invoke<string[]>('set_image_sender', { email, on }),
   openMessage: (id: number, allowRemoteImages: boolean) =>
     invoke<MessageView | null>('open_message', { id, allowRemoteImages }),
   syncNow: (accountId: number | null = null) => invoke<void>('sync_now', { accountId }),
