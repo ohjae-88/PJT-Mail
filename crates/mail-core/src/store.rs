@@ -1900,6 +1900,7 @@ mod tests {
         store.log_move(1, "<2@example>", "organize", "user", "", "", "현장A", "INBOX", 6).unwrap();
         assert_eq!(store.list_actions(10).unwrap()[0].origin, "INBOX");
         assert!(!store.list_folders(1).unwrap()[0].pinned);
+        drop(store); // Windows에서는 열려 있는 파일을 지울 수 없다.
         std::fs::remove_dir_all(&dir).unwrap();
     }
 

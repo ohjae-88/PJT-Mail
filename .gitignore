@@ -12,4 +12,6 @@ dist/
 *.sqlite-shm
 .claude/
 build/
+portable/
+release/
 .svelte-kit/

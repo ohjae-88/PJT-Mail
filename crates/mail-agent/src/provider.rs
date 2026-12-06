@@ -612,4 +612,87 @@ mod tests {
         let client = Client::new(Provider::Codex, String::new(), None, Some("/nonexistent/codex".into()));
         assert_eq!(client.check().await.json.unwrap_err(), AiError::NoProgram);
     }
+
+    /// 가짜 프로그램(Windows): npm이 만드는 것과 같이 `.cmd` 파일이 node 스크립트를 부른다.
+    /// 받은 인자와 표준 입력을 파일에 남긴다.
+    #[cfg(windows)]
+    fn fake_program(name: &str, script: &str) -> (std::path::PathBuf, std::path::PathBuf) {
+        let dir = std::env::temp_dir().join(format!("pjt-email-test-{}-{name}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let program = dir.join(format!("{name}.cmd"));
+        std::fs::write(&program, "@node \"%~dp0fake.js\" %*\r\n").unwrap();
+        let head = r#"const fs = require('fs'), path = require('path');
+const args = process.argv.slice(2);
+const at = (name) => path.join(__dirname, name);
+fs.writeFileSync(at('args'), args.join('\n') + '\n');
+fs.writeFileSync(at('env'), Object.entries(process.env).map(([k, v]) => k + '=' + v).join('\n'));
+let input = Buffer.alloc(0);
+try { input = fs.readFileSync(0); } catch (e) {}
+fs.writeFileSync(at('stdin'), input);
+"#;
+        std::fs::write(dir.join("fake.js"), format!("{head}{script}\n")).unwrap();
+        (program, dir)
+    }
+
+    #[cfg(windows)]
+    #[tokio::test]
+    async fn a_subscription_is_used_through_the_official_program() {
+        // npm으로 설치한 프로그램(.cmd → node)을 흉내 낸다. node가 없는 PC에서는 건너뛴다.
+        if std::process::Command::new("node").arg("--version").output().is_err() {
+            eprintln!("node가 없어 가짜 프로그램 시험을 건너뜁니다.");
+            return;
+        }
+        // Claude Code(.cmd): 도구를 끄고, 지시와 자료는 표준 입력으로만, API 키는 환경에서 지운다.
+        std::env::set_var("ANTHROPIC_API_KEY", "should-not-leak");
+        let (program, dir) = fake_program("claude", r#"process.stdout.write('{"result":"","structured_output":{"ok":true},"usage":{"input_tokens":20,"output_tokens":3}}');"#);
+        let client = Client::new(Provider::ClaudeCode, String::new(), None, Some(program.display().to_string()));
+        let answer = client.check().await;
+        assert_eq!(answer.json.unwrap()["ok"], true);
+        assert_eq!(answer.usage, TokenUse { input: 20, output: 3 });
+        let args = std::fs::read_to_string(dir.join("args")).unwrap();
+        let lines: Vec<&str> = args.lines().collect();
+        assert_eq!(lines[0], "-p");
+        let at = |flag: &str| lines.iter().position(|l| *l == flag).unwrap_or_else(|| panic!("{flag} 없음: {args}"));
+        assert_eq!(lines[at("--tools") + 1], "", "도구를 모두 끈다");
+        assert_eq!(lines[at("--output-format") + 1], "json");
+        assert_eq!(lines[at("--model") + 1], "haiku");
+        let schema: Value = serde_json::from_str(lines[at("--json-schema") + 1]).expect("따옴표가 든 인자가 cmd를 거쳐도 그대로 간다");
+        assert_eq!(schema["required"][0], "ok");
+        at("--strict-mcp-config");
+        assert!(!lines.contains(&"--system-prompt"), "여러 줄 지시문은 .cmd 인자로 줄 수 없다");
+        let stdin = std::fs::read_to_string(dir.join("stdin")).unwrap();
+        assert!(stdin.starts_with("지시:") && stdin.ends_with("연결 시험"), "지시와 자료는 표준 입력으로만 간다: {stdin}");
+        assert!(!std::fs::read_to_string(dir.join("env")).unwrap().contains("should-not-leak"), "API 키가 넘어가면 구독이 아니라 API 요금으로 나간다");
+        std::env::remove_var("ANTHROPIC_API_KEY");
+        let _ = std::fs::remove_dir_all(&dir);
+
+        // Codex: 읽기 전용 샌드박스, 답은 파일로 받는다.
+        let (program, dir) = fake_program(
+            "codex",
+            r#"fs.writeFileSync(args[args.indexOf('--output-last-message') + 1], '{"ok":true}'); console.error('progress');"#,
+        );
+        let client = Client::new(Provider::Codex, String::new(), None, Some(program.display().to_string()));
+        assert_eq!(client.check().await.json.unwrap()["ok"], true);
+        let args = std::fs::read_to_string(dir.join("args")).unwrap().replace("\r\n", "\n");
+        assert!(args.starts_with("exec\n-\n") && args.contains("--sandbox\nread-only") && args.contains("--output-schema") && !args.contains("--model"), "{args}");
+        let stdin = std::fs::read_to_string(dir.join("stdin")).unwrap();
+        assert!(stdin.contains("연결 시험") && stdin.contains("도구를 쓰지 말고"));
+        let _ = std::fs::remove_dir_all(&dir);
+
+        // 프로그램이 받아 주지 않는 지정이 있으면 꼭 필요한 지정만으로 다시 묻는다.
+        let (program, dir) = fake_program(
+            "claude-old",
+            r#"if (args.includes('--strict-mcp-config')) { console.error("error: unknown option '--strict-mcp-config'"); process.exit(1); }
+process.stdout.write('{"result":"{\\"ok\\":true}"}');"#,
+        );
+        let client = Client::new(Provider::ClaudeCode, String::new(), None, Some(program.display().to_string()));
+        assert_eq!(client.check().await.json.unwrap()["ok"], true);
+        let args = std::fs::read_to_string(dir.join("args")).unwrap().replace("\r\n", "\n");
+        assert!(!args.contains("--strict-mcp-config") && args.contains("--tools\n\n"), "{args}");
+        let _ = std::fs::remove_dir_all(&dir);
+
+        // 설치되어 있지 않으면 그렇게 알린다.
+        let client = Client::new(Provider::Codex, String::new(), None, Some(r"C:\nonexistent\codex.exe".into()));
+        assert_eq!(client.check().await.json.unwrap_err(), AiError::NoProgram);
+    }
 }

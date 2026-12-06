@@ -36,24 +36,58 @@ pub fn program_name(provider: Provider) -> &'static str {
     }
 }
 
+/// 실행 파일 이름의 후보. Windows에서는 설치 방식에 따라 `.exe`(공식 설치 프로그램)나 `.cmd`(npm)다.
+fn file_names(provider: Provider) -> Vec<String> {
+    let name = program_name(provider);
+    if cfg!(windows) { vec![format!("{name}.exe"), format!("{name}.cmd")] } else { vec![name.to_string()] }
+}
+
+/// 그 서비스의 프로그램 파일 이름이 맞는가 (설정에 적은 자리를 받을 때 쓴다 — 아무 프로그램이나 실행하지 않는다).
+pub fn is_program_file(provider: Provider, path: &Path) -> bool {
+    let Some(file) = path.file_name().and_then(|n| n.to_str()) else {
+        return false;
+    };
+    file_names(provider).iter().any(|name| if cfg!(windows) { name.eq_ignore_ascii_case(file) } else { name == file })
+}
+
+/// 환경 변수에 적힌 폴더 아래의 자리들을 더한다.
+fn push_under(dirs: &mut Vec<PathBuf>, var: &str, subs: &[&str]) {
+    if let Some(base) = std::env::var_os(var).filter(|v| !v.is_empty()).map(PathBuf::from) {
+        dirs.extend(subs.iter().map(|sub| base.join(sub)));
+    }
+}
+
 /// 프로그램이 설치되는 흔한 자리. 앱은 터미널과 달리 PATH가 짧아 직접 찾아본다.
 fn usual_dirs() -> Vec<PathBuf> {
     let mut dirs: Vec<PathBuf> = std::env::var_os("PATH").map(|p| std::env::split_paths(&p).collect()).unwrap_or_default();
-    if let Some(home) = std::env::var_os("HOME").map(PathBuf::from) {
-        for sub in [".local/bin", ".claude/local", ".npm-global/bin", ".local/node/bin", ".bun/bin", ".volta/bin"] {
-            dirs.push(home.join(sub));
+    #[cfg(not(windows))]
+    {
+        push_under(&mut dirs, "HOME", &[".local/bin", ".claude/local", ".npm-global/bin", ".local/node/bin", ".bun/bin", ".volta/bin"]);
+        for fixed in ["/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin"] {
+            dirs.push(PathBuf::from(fixed));
         }
     }
-    for fixed in ["/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin"] {
-        dirs.push(PathBuf::from(fixed));
+    #[cfg(windows)]
+    {
+        // 공식 설치 프로그램(.local\bin), npm(%APPDATA%\npm), winget·volta·pnpm·bun·scoop. 끝의 nodejs는 node를 찾으라고 둔다.
+        push_under(&mut dirs, "USERPROFILE", &[r".local\bin", r".claude\local", r".bun\bin", r".volta\bin", r"scoop\shims"]);
+        push_under(&mut dirs, "APPDATA", &["npm"]);
+        push_under(&mut dirs, "LOCALAPPDATA", &[r"Microsoft\WinGet\Links", r"Volta\bin", "pnpm"]);
+        push_under(&mut dirs, "ProgramFiles", &["nodejs"]);
     }
     dirs
 }
 
-/// 설치된 프로그램을 찾는다.
+/// 설치된 프로그램을 찾는다. (Windows에서는 어느 자리에서든 `.exe`를 `.cmd`보다 먼저 고른다.)
 pub fn find_program(provider: Provider) -> Option<PathBuf> {
-    let name = program_name(provider);
-    usual_dirs().into_iter().map(|dir| dir.join(name)).find(|path| path.is_file())
+    let dirs = usual_dirs();
+    file_names(provider).iter().flat_map(|name| dirs.iter().map(move |dir| dir.join(name))).find(|path| path.is_file())
+}
+
+/// `.cmd`·`.bat`으로 된 프로그램인가 (Windows의 npm 설치). 이런 파일은 cmd.exe를 거쳐 실행되어
+/// 인자에 줄바꿈을 담을 수 없다.
+fn is_batch(program: &Path) -> bool {
+    cfg!(windows) && program.extension().and_then(|e| e.to_str()).is_some_and(|e| e.eq_ignore_ascii_case("cmd") || e.eq_ignore_ascii_case("bat"))
 }
 
 static SERIAL: AtomicU64 = AtomicU64::new(0);
@@ -87,6 +121,9 @@ pub(crate) async fn run(provider: Provider, program: &Path, model: &str, ask: &A
     for name in KEY_VARS {
         command.env_remove(name);
     }
+    // 창이 있는 앱에서 띄우므로 검은 콘솔 창이 깜빡이지 않게 한다 (CREATE_NO_WINDOW).
+    #[cfg(windows)]
+    command.creation_flags(0x0800_0000);
     // node로 도는 프로그램이 node를 찾을 수 있게 한다.
     if let Ok(path) = std::env::join_paths(usual_dirs()) {
         command.env("PATH", path);
@@ -117,7 +154,11 @@ pub(crate) async fn run(provider: Provider, program: &Path, model: &str, ask: &A
                 command.args(["--model", model]);
             }
             if variant == 0 {
-                command.args(["--system-prompt", ask.system, "--strict-mcp-config", "--no-session-persistence", "--disable-slash-commands"]);
+                command.args(["--strict-mcp-config", "--no-session-persistence", "--disable-slash-commands"]);
+            }
+            // 지시문은 여러 줄이라 `.cmd`로 된 프로그램에는 인자로 줄 수 없다. 그때는 자료와 함께 표준 입력으로 준다.
+            if variant == 0 && !is_batch(program) {
+                command.args(["--system-prompt", ask.system]);
                 ask.user.clone()
             } else {
                 format!("지시:\n{}\n\n자료:\n{}", ask.system, ask.user)
@@ -220,6 +261,27 @@ mod tests {
         assert_eq!(read_claude(true, &limit, "").0.unwrap_err(), AiError::RateLimited);
         assert_eq!(read_claude(false, "", "error: unknown option '--tools'").0.unwrap_err(), AiError::BadRequest("error: unknown option '--tools'".into()));
         assert_eq!(read_claude(true, "hello", "").0.unwrap_err(), AiError::Invalid);
+    }
+
+    #[test]
+    fn only_the_official_program_name_is_accepted() {
+        #[cfg(windows)]
+        {
+            assert!(is_program_file(Provider::ClaudeCode, Path::new(r"C:\Users\me\.local\bin\claude.exe")));
+            assert!(is_program_file(Provider::ClaudeCode, Path::new(r"C:\Users\me\AppData\Roaming\npm\Claude.CMD")));
+            assert!(is_program_file(Provider::Codex, Path::new(r"C:\Users\me\AppData\Roaming\npm\codex.cmd")));
+            assert!(!is_program_file(Provider::Codex, Path::new(r"C:\Users\me\AppData\Roaming\npm\codex.ps1")));
+            assert!(!is_program_file(Provider::ClaudeCode, Path::new(r"C:\Windows\System32\cmd.exe")));
+            assert!(is_batch(Path::new(r"C:\npm\claude.cmd")) && !is_batch(Path::new(r"C:\bin\claude.exe")));
+        }
+        #[cfg(not(windows))]
+        {
+            assert!(is_program_file(Provider::ClaudeCode, Path::new("/opt/homebrew/bin/claude")));
+            assert!(is_program_file(Provider::Codex, Path::new("/usr/local/bin/codex")));
+            assert!(!is_program_file(Provider::ClaudeCode, Path::new("/usr/local/bin/claude.exe")));
+            assert!(!is_program_file(Provider::Codex, Path::new("/bin/sh")));
+            assert!(!is_batch(Path::new("/tmp/claude.cmd")));
+        }
     }
 
     #[test]

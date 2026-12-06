@@ -9,7 +9,22 @@ pub fn safe_name(name: &str) -> String {
         .map(|c| if matches!(c, '/' | '\\' | ':' | '\0') || c.is_control() { '_' } else { c })
         .collect();
     let cleaned = cleaned.trim().trim_start_matches('.').trim();
+    #[cfg(windows)]
+    let cleaned = windows_name(cleaned);
+    #[cfg(windows)]
+    let cleaned = cleaned.as_str();
     if cleaned.is_empty() { "첨부".to_string() } else { cleaned.to_string() }
+}
+
+/// Windows가 파일 이름에 받지 않는 것을 고친다: `< > " | ? *`, 끝의 점·빈칸, 장치 이름(CON·NUL·COM1…).
+#[cfg(windows)]
+fn windows_name(name: &str) -> String {
+    let cleaned: String = name.chars().map(|c| if matches!(c, '<' | '>' | '"' | '|' | '?' | '*') { '_' } else { c }).collect();
+    let cleaned = cleaned.trim_end_matches(['.', ' ']);
+    let stem = cleaned.split('.').next().unwrap_or_default().trim_end().to_ascii_uppercase();
+    let device = matches!(stem.as_str(), "CON" | "PRN" | "AUX" | "NUL")
+        || (stem.len() == 4 && (stem.starts_with("COM") || stem.starts_with("LPT")) && stem.ends_with(|c: char| c.is_ascii_digit()));
+    if device { format!("_{cleaned}") } else { cleaned.to_string() }
 }
 
 /// 소문자 확장자 ("pdf"). 없으면 빈 문자열.
@@ -59,6 +74,16 @@ mod tests {
         assert_eq!(safe_name(".bashrc"), "bashrc");
         assert_eq!(safe_name("  12월 청구서.pdf "), "12월 청구서.pdf");
         assert_eq!(safe_name("..."), "첨부");
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn names_windows_refuses_are_fixed() {
+        assert_eq!(safe_name("Re: 견적 <최종>? \"A|B\"*.pdf"), "Re_ 견적 _최종__ _A_B__.pdf");
+        assert_eq!(safe_name("보고서. "), "보고서");
+        assert_eq!(safe_name("con.txt"), "_con.txt");
+        assert_eq!(safe_name("COM1"), "_COM1");
+        assert_eq!(safe_name("common.txt"), "common.txt");
     }
 
     #[test]

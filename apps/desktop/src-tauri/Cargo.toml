@@ -37,3 +37,9 @@ tauri-plugin-autostart = "2"
 cfb = "0.17.0"
 flate2 = "1.1.11"
 zip = { version = "9.9.0", default-features = false, features = ["deflate"] }
+
+# Windows에는 Dock이 없어, 창을 숨긴 채 앱을 다시 실행하면 두 번째 앱이 뜬다. 이미 켜진 앱의 창을 대신 연다.
+[target.'cfg(windows)'.dependencies]
+tauri-plugin-single-instance = "2"
+# GitHub 릴리스의 새 판을 받아 설치한다 (설치 파일로 깐 앱만).
+tauri-plugin-updater = "2"

@@ -2,6 +2,7 @@
   // 비밀번호 보관함: 잠긴 문서(세금계산서·청구서 HTML)를 여는 값. 값은 Keychain에만 둔다.
   import { onMount } from 'svelte';
   import { api, type VaultKey } from './api';
+  import { SECURE_STORE } from './os';
 
   let keys = $state<VaultKey[]>([]);
   let label = $state('');
@@ -25,7 +26,7 @@
   }
 
   async function remove(k: VaultKey) {
-    if (!confirm(`"${k.label}" 열쇠를 지울까요? Keychain에 저장된 값도 함께 지웁니다.`)) return;
+    if (!confirm(`"${k.label}" 열쇠를 지울까요? ${SECURE_STORE}에 저장된 값도 함께 지웁니다.`)) return;
     await api.vaultDelete(k.id);
     await load();
   }
@@ -37,7 +38,7 @@
     <span class="sub">잠긴 세금계산서·청구서를 여는 값</span>
   </div>
   <div class="band">
-    값은 이 PC의 Keychain에만 저장하고 AI나 외부로 보내지 않습니다. 문서가 요구하는 자리만 넣으세요
+    값은 이 PC의 {SECURE_STORE}에만 저장하고 AI나 외부로 보내지 않습니다. 문서가 요구하는 자리만 넣으세요
     (예: "사업자번호 뒤 5자리", "생년월일 6자리"). 주민등록번호 전체는 넣지 않는 것을 권합니다.
   </div>
 

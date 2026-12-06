@@ -3,6 +3,7 @@
   import { onMount } from 'svelte';
   import { api, folderName, onExportProgress, type Account, type BackupFile, type Folder } from './api';
   import { fileSize, fullTime } from './format';
+  import { REVEAL_LABEL, SECURE_STORE } from './os';
 
   let { accounts }: { accounts: Account[] } = $props();
 
@@ -89,7 +90,7 @@
 {#if notice}
   <div class="band done">
     <span>{notice} <span class="path">{made}</span></span>
-    {#if made}<button class="btn btn-sm" onclick={() => api.revealFile(made)}>Finder에서 보기</button>{/if}
+    {#if made}<button class="btn btn-sm" onclick={() => api.revealFile(made)}>{REVEAL_LABEL}</button>{/if}
   </div>
 {/if}
 
@@ -97,7 +98,7 @@
   <b class="head">앱 자료 사본</b>
   <p class="muted note">
     받아 둔 메일·주소록·서명·템플릿·설정을 파일 하나로 문서 폴더의 "PJT-Email 백업"에 저장합니다.
-    메일 비밀번호와 API 키는 Keychain에만 있어 사본에 들어가지 않습니다.
+    메일 비밀번호와 API 키는 {SECURE_STORE}에만 있어 사본에 들어가지 않습니다.
   </p>
   <div class="line">
     <button class="btn" disabled={busy} onclick={backup}>지금 사본 만들기</button>

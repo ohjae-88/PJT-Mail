@@ -11,6 +11,8 @@ mod locked;
 mod mcp;
 mod organize;
 mod remote;
+#[cfg(windows)]
+mod update;
 
 use std::sync::Arc;
 
@@ -1044,6 +1046,9 @@ fn setup(app: &tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     app.manage(AppState { store, credentials, tokens, engine, cache_dir, drafts: Default::default(), locked: Default::default(), ai_error: Default::default() });
     // 보낼 편지함(예약 발송·발송 취소)과 다시 볼 메일을 살피는 시계.
     tauri::async_runtime::spawn(extras::run_clock(app.handle().clone()));
+    // GitHub 릴리스에 새 판이 나오면 받아 설치하고 다시 켠다 (설치 파일로 깐 Windows 앱만).
+    #[cfg(windows)]
+    tauri::async_runtime::spawn(update::run(app.handle().clone()));
     // 로그인할 때 자동으로 켜진 경우에는 창을 띄우지 않고 메뉴 막대에만 있는다.
     if std::env::args().any(|arg| arg == HIDDEN_ARG) {
         if let Some(window) = app.get_webview_window("main") {
@@ -1087,6 +1092,16 @@ fn tray(app: &tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     if let Some(icon) = app.default_window_icon() {
         builder = builder.icon(icon.clone());
     }
+    // Windows에서는 아이콘을 왼쪽 단추로 누르면 창을 열고, 메뉴는 오른쪽 단추로 연다(Dock이 없다).
+    #[cfg(windows)]
+    {
+        use tauri::tray::{MouseButton, MouseButtonState, TrayIconEvent};
+        builder = builder.show_menu_on_left_click(false).on_tray_icon_event(|tray, event| {
+            if let TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, .. } = event {
+                show_main(tray.app_handle());
+            }
+        });
+    }
     builder.build(app)?;
     Ok(())
 }
@@ -1112,7 +1127,13 @@ pub fn run_mcp() -> i32 {
 }
 
 pub fn run() {
-    tauri::Builder::default()
+    let builder = tauri::Builder::default();
+    // 이미 켜져 있으면(창을 닫아 알림 영역에만 있을 때 포함) 새로 켜지 않고 그 창을 연다. 가장 먼저 붙여야 한다.
+    #[cfg(windows)]
+    let builder = builder
+        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| show_main(app)))
+        .plugin(tauri_plugin_updater::Builder::new().build());
+    builder
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_autostart::init(tauri_plugin_autostart::MacosLauncher::LaunchAgent, Some(vec![HIDDEN_ARG])))

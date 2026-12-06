@@ -3,6 +3,7 @@
   import { onMount } from 'svelte';
   import { api, CATEGORY_NAME, type Account, type AgentAction, type AgentRule, type AiStatus, type Provider } from './api';
   import { fullTime } from './format';
+  import { AUTOSTART_HELP, SECURE_STORE } from './os';
   import Backup from './Backup.svelte';
   import Outside from './Outside.svelte';
 
@@ -102,7 +103,7 @@
     const key = keyInput;
     const provider = ai.provider;
     keyInput = '';
-    void change(() => api.aiSetKey(provider, key), 'API 키를 Keychain에 저장했습니다.');
+    void change(() => api.aiSetKey(provider, key), `API 키를 ${SECURE_STORE}에 저장했습니다.`);
   }
 
   function pickService(provider: Provider) {
@@ -189,7 +190,7 @@
       <input type="checkbox" checked={autostart} disabled={!ready || busy} onchange={(e) => toggle(e.currentTarget.checked)} />
       <span>
         <b>로그인할 때 자동으로 실행</b>
-        <span class="muted">컴퓨터를 켜면 창 없이 메뉴 막대에서 시작해 메일을 계속 받습니다. 창은 메뉴 막대 아이콘이나 Dock에서 엽니다.</span>
+        <span class="muted">{AUTOSTART_HELP}</span>
       </span>
     </label>
     {#if error}<div class="band fix top">{error}</div>{/if}
@@ -286,7 +287,7 @@
             <button class="btn" disabled={!keyInput.trim()} onclick={saveKey}>저장</button>
             {#if service.hasKey}<button class="btn btn-text del" onclick={() => change(() => api.aiClearKey(service.id), 'API 키를 지웠습니다.')}>키 지우기</button>{/if}
           </div>
-          <span class="help">키는 이 컴퓨터의 Keychain에만 저장하고, 저장한 뒤에는 화면에 다시 보여 주지 않습니다.</span>
+          <span class="help">키는 이 컴퓨터의 {SECURE_STORE}에만 저장하고, 저장한 뒤에는 화면에 다시 보여 주지 않습니다.</span>
         </div>
 
         <div class="fields">

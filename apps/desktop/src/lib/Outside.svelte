@@ -3,6 +3,7 @@
   // 주소·토큰·보안 비밀은 넣는 칸만 있고 다시 보여 주지 않는다(Keychain에만 둔다).
   import { onMount } from 'svelte';
   import { api, type Account, type GoogleClient, type McpStatus, type RemoteChannel, type RemoteStatus } from './api';
+  import { SECURE_STORE } from './os';
 
   let { accounts, onchange }: { accounts: Account[]; onchange: () => void } = $props();
 
@@ -92,7 +93,7 @@
     <b class="head">중요한 메일을 Slack·Telegram으로 알리기</b>
     <p class="muted note">
       "중요"로 분류된 새 메일이 오면 <b>계정 이름 · 보낸 사람 · 제목</b> 한 줄만 보냅니다. 본문과 첨부는 보내지 않습니다.
-      AI 분류를 켜 둔 상태에서 동작하고, 주소와 토큰은 Keychain에만 둡니다.
+      AI 분류를 켜 둔 상태에서 동작하고, 주소와 토큰은 {SECURE_STORE}에만 둡니다.
     </p>
 
     <label class="row">

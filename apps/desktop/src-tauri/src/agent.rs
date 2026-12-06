@@ -104,9 +104,11 @@ pub fn save_provider(
     if provider.is_cli() {
         // 주소 자리에 프로그램 자리를 적는다. 그 프로그램 이름의 파일만 받는다(아무 프로그램이나 실행하지 않는다).
         let path = std::path::Path::new(base_url);
-        let named = path.file_name().and_then(|n| n.to_str()) == Some(cli::program_name(provider));
+        let named = cli::is_program_file(provider, path);
         if !base_url.is_empty() && !(path.is_absolute() && named && path.is_file()) {
-            return Err(format!("프로그램 자리를 확인하세요. \"{}\" 파일의 전체 경로여야 합니다.", cli::program_name(provider)));
+            let name = cli::program_name(provider);
+            let file = if cfg!(windows) { format!("{name}.exe\" 또는 \"{name}.cmd") } else { name.to_string() };
+            return Err(format!("프로그램 자리를 확인하세요. \"{file}\" 파일의 전체 경로여야 합니다."));
         }
     } else if !base_url.is_empty() && !(base_url.starts_with("https://") || local) || base_url.contains(char::is_whitespace) {
         return Err("주소는 https:// 로 시작해야 합니다.".into());

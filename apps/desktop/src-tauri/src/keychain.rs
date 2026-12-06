@@ -3,6 +3,11 @@
 //! 메일 비밀번호는 계정이 몇 개든 Keychain 항목 **하나**(`mail-passwords`)에 묶어 둔다.
 //! 항목마다 macOS 확인 창이 따로 뜨기 때문에, 묶어 두면 앱을 켤 때 한 번만 묻는다.
 //! 한 번 읽은 묶음은 앱이 켜져 있는 동안 메모리에만 기억한다. AI 서비스의 API 키도 이 묶음에 함께 둔다.
+//!
+//! Windows 자격 증명 관리자는 항목 하나에 2,560바이트(UTF-16으로 1,280자)까지만 담는다.
+//! 계정이 많으면 묶음이 이를 넘으므로, Windows에서는 묶음을 조각으로 나눠
+//! `mail-passwords`, `mail-passwords#1`, `mail-passwords#2`… 에 이어 적는다
+//! (조각이 하나면 macOS와 같은 모양이다).
 
 use std::collections::BTreeMap;
 use std::sync::{Mutex, MutexGuard};
@@ -11,7 +16,8 @@ use keyring::{Entry, Error};
 use mail_core::model::AccountId;
 use mail_core::platform::{CredentialStore, PlatformError, SecretKind};
 
-const SERVICE: &str = "com.pjtemail.desktop";
+/// 시험은 따로 둔 이름을 써서 실제로 저장해 둔 비밀번호를 건드리지 않는다.
+const SERVICE: &str = if cfg!(test) { "com.pjtemail.desktop.test" } else { "com.pjtemail.desktop" };
 const BUNDLE: &str = "mail-passwords";
 
 /// 계정 번호 → 메일 비밀번호.
@@ -67,7 +73,8 @@ fn entry(kind: SecretKind) -> Result<Entry, PlatformError> {
 }
 
 fn err(e: Error) -> PlatformError {
-    PlatformError(format!("Keychain 오류: {e}"))
+    let store = if cfg!(windows) { "자격 증명 관리자" } else { "Keychain" };
+    PlatformError(format!("{store} 오류: {e}"))
 }
 
 fn read(entry: &Entry) -> Result<Option<String>, PlatformError> {
@@ -94,6 +101,13 @@ fn encode(bundle: &Bundle) -> String {
     serde_json::to_string(bundle).expect("문자열 맵은 항상 JSON으로 바뀐다")
 }
 
+/// 묶음 글을 읽는다. 없으면 `None`.
+#[cfg(not(windows))]
+fn read_bundle() -> Result<Option<String>, PlatformError> {
+    read(&item(BUNDLE)?)
+}
+
+#[cfg(not(windows))]
 fn write(bundle: &Bundle) -> Result<(), PlatformError> {
     let entry = item(BUNDLE)?;
     if bundle.is_empty() {
@@ -103,6 +117,72 @@ fn write(bundle: &Bundle) -> Result<(), PlatformError> {
     }
 }
 
+/// 조각 하나에 담는 길이(UTF-16 단위). 한도 1,280보다 넉넉히 작게 잡는다.
+#[cfg(any(windows, test))]
+const PIECE_UNITS: usize = 1000;
+
+/// 글을 UTF-16 길이가 `max`를 넘지 않는 조각으로 나눈다 (글자 중간에서 자르지 않는다).
+#[cfg(any(windows, test))]
+fn pieces(text: &str, max: usize) -> Vec<String> {
+    let mut out = vec![String::new()];
+    let mut units = 0;
+    for c in text.chars() {
+        if units + c.len_utf16() > max {
+            out.push(String::new());
+            units = 0;
+        }
+        out.last_mut().expect("비어 있지 않다").push(c);
+        units += c.len_utf16();
+    }
+    out
+}
+
+/// n번째 조각의 항목. 첫 조각은 예전과 같은 이름이다.
+#[cfg(windows)]
+fn piece(n: usize) -> Result<Entry, PlatformError> {
+    if n == 0 { item(BUNDLE) } else { item(&format!("{BUNDLE}#{n}")) }
+}
+
+#[cfg(windows)]
+fn read_bundle() -> Result<Option<String>, PlatformError> {
+    let Some(mut text) = read(&piece(0)?)? else {
+        return Ok(None);
+    };
+    for n in 1.. {
+        match read(&piece(n)?)? {
+            Some(more) => text.push_str(&more),
+            None => break,
+        }
+    }
+    Ok(Some(text))
+}
+
+/// n번째부터 남아 있는 조각을 지운다.
+#[cfg(windows)]
+fn remove_pieces_from(first: usize) -> Result<(), PlatformError> {
+    for n in first.. {
+        let entry = piece(n)?;
+        if read(&entry)?.is_none() {
+            break;
+        }
+        remove(&entry)?;
+    }
+    Ok(())
+}
+
+#[cfg(windows)]
+fn write(bundle: &Bundle) -> Result<(), PlatformError> {
+    if bundle.is_empty() {
+        remove_pieces_from(1)?;
+        return remove(&piece(0)?);
+    }
+    let parts = pieces(&encode(bundle), PIECE_UNITS);
+    for (n, part) in parts.iter().enumerate() {
+        piece(n)?.set_password(part).map_err(err)?;
+    }
+    remove_pieces_from(parts.len())
+}
+
 impl Keychain {
     /// 묶음을 (처음 한 번만 Keychain에서) 읽어 온다. 자물쇠를 쥔 채 읽으므로 계정 여러 개가
     /// 동시에 접속해도 확인 창은 한 번만 뜬다. 읽기에 실패하면 기억하지 않고 오류를 돌려준다
@@ -110,7 +190,7 @@ impl Keychain {
     fn bundle(&self) -> Result<MutexGuard<'_, Option<Bundle>>, PlatformError> {
         let mut guard = self.bundle.lock().unwrap_or_else(|e| e.into_inner());
         if guard.is_none() {
-            let loaded = match read(&item(BUNDLE)?)? {
+            let loaded = match read_bundle()? {
                 Some(text) => decode(&text)?,
                 None => Bundle::new(),
             };
@@ -225,5 +305,57 @@ mod tests {
     #[test]
     fn broken_bundle_is_an_error_not_empty() {
         assert!(decode("not json").is_err());
+    }
+
+    #[test]
+    fn a_long_bundle_is_cut_into_pieces_that_join_back() {
+        let text = format!("{}한글😀{}", "a".repeat(998), "b".repeat(1500));
+        let parts = pieces(&text, PIECE_UNITS);
+        assert!(parts.len() >= 3);
+        assert!(parts.iter().all(|p| p.encode_utf16().count() <= PIECE_UNITS));
+        assert_eq!(parts.concat(), text);
+        assert_eq!(pieces("짧다", PIECE_UNITS), ["짧다"]);
+    }
+
+    /// 실제 OS 보안 저장소(Windows 자격 증명 관리자 / macOS Keychain)에 저장·읽기·지우기.
+    /// 시험용 이름(`com.pjtemail.desktop.test`)에 가짜 값만 넣고, 끝나면 모두 지운다.
+    /// 실제 저장소를 건드리므로 직접 돌릴 때만 돈다: `cargo test -p desktop -- --ignored`
+    #[test]
+    #[ignore]
+    fn the_os_store_saves_reads_and_deletes() {
+        let fake = |n: i64| format!("가짜-비밀번호-{n}-{}", "x".repeat(90));
+        let keychain = Keychain::default();
+        // 계정 30개 + AI 키: 한 항목의 한도(Windows 1,280자)를 넘는 묶음.
+        for id in 1..=30 {
+            keychain.set(SecretKind::MailPassword(id), &fake(id)).unwrap();
+        }
+        keychain.set(SecretKind::AiApiKey("claude"), "fake-key").unwrap();
+        keychain.set(SecretKind::VaultKey(7), "123-45-67890").unwrap();
+        // 앱을 다시 켠 것처럼 새로 읽는다.
+        let again = Keychain::default();
+        for id in 1..=30 {
+            assert_eq!(again.get(SecretKind::MailPassword(id)).unwrap(), Some(fake(id)));
+        }
+        assert_eq!(again.get(SecretKind::AiApiKey("claude")).unwrap().as_deref(), Some("fake-key"));
+        assert_eq!(again.get(SecretKind::AiApiKey("openai")).unwrap(), None);
+        assert_eq!(again.get(SecretKind::VaultKey(7)).unwrap().as_deref(), Some("123-45-67890"));
+        // 줄어든 묶음도 맞게 읽힌다(남은 조각이 섞이지 않는다).
+        for id in 3..=30 {
+            again.delete(SecretKind::MailPassword(id)).unwrap();
+        }
+        let small = Keychain::default();
+        assert_eq!(small.get(SecretKind::MailPassword(2)).unwrap(), Some(fake(2)));
+        assert_eq!(small.get(SecretKind::MailPassword(30)).unwrap(), None);
+        // 모두 지우면 아무것도 남지 않는다.
+        for id in 1..=2 {
+            small.delete(SecretKind::MailPassword(id)).unwrap();
+        }
+        small.delete(SecretKind::AiApiKey("claude")).unwrap();
+        small.delete(SecretKind::VaultKey(7)).unwrap();
+        let empty = Keychain::default();
+        assert_eq!(empty.get(SecretKind::MailPassword(1)).unwrap(), None);
+        assert_eq!(empty.get(SecretKind::VaultKey(7)).unwrap(), None);
+        assert_eq!(read(&item(BUNDLE).unwrap()).unwrap(), None);
+        assert_eq!(read(&item(&format!("{BUNDLE}#1")).unwrap()).unwrap(), None);
     }
 }

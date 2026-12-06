@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { api, type Account, type Endpoint, type Preset } from './api';
+  import { SECURE_STORE } from './os';
 
   let { taken, onadded, onclose }: {
     taken: Account[];
@@ -78,7 +79,7 @@
 <div class="modal-mask">
   <form class="modal" onsubmit={submit}>
     <h3>계정 추가</h3>
-    <p>로그인을 확인한 뒤 저장합니다. 비밀번호는 이 PC의 Keychain에만 보관합니다.</p>
+    <p>로그인을 확인한 뒤 저장합니다. 비밀번호는 이 PC의 {SECURE_STORE}에만 보관합니다.</p>
 
     <div class="field" class:error={labelTaken}>
       <label for="acc-label">계정 이름</label>
