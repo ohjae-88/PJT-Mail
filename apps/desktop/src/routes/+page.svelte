@@ -329,6 +329,13 @@
     }
   }
 
+  /** 줄을 두 번 누르면 그 메일을 별도 창으로 연다. 여러 통 고르기(Shift·⌘/Ctrl)와 체크 칸에서는 하지 않는다. */
+  function dblClickRow(e: MouseEvent, m: MessageSummary) {
+    if (e.shiftKey || e.metaKey || e.ctrlKey || e.target instanceof HTMLInputElement) return;
+    leaveRow();
+    openMailWindow(m.id, m.subject);
+  }
+
   /** 답장·전달은 메일 본문이 있어야 하므로 먼저 연다 */
   async function composeFor(kind: ComposeKind, id: number) {
     try {
@@ -1052,6 +1059,7 @@
                 role="button"
                 tabindex="0"
                 onclick={(e) => clickRow(e, m)}
+                ondblclick={(e) => dblClickRow(e, m)}
                 onmousedown={(e) => e.shiftKey && e.preventDefault()}
                 onkeydown={(e) => e.key === 'Enter' && openMail(m.id)}
                 oncontextmenu={(e) => { leaveRow(); mailMenu(e, m); }}

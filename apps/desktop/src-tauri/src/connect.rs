@@ -114,6 +114,13 @@ fn rewrite(file: &Path, program: Option<&str>) -> Result<(), String> {
         }
         let temp = file.with_file_name(format!("{FILE}.pjt-email-new"));
         std::fs::write(&temp, format!("{text}\n"))?;
+        // macOS·Linux: 새로 쓴 파일은 누구나 읽을 수 있게 만들어지므로, 있던 파일의 권한(보통 나만 읽기)을 그대로 준다.
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = std::fs::metadata(file).map(|m| m.permissions().mode() & 0o777).unwrap_or(0o600);
+            std::fs::set_permissions(&temp, std::fs::Permissions::from_mode(mode))?;
+        }
         std::fs::rename(&temp, file)
     };
     write().map_err(|e| format!("Claude 구성 파일을 고치지 못했습니다: {e}"))
@@ -169,7 +176,11 @@ pub fn mcp_connect_desktop(on: bool) -> CmdResult<String> {
         rewrite(file, on.then_some(program.as_str()))?;
     }
     Ok(if on {
-        "Claude 데스크톱 앱에 이었습니다. Claude를 완전히 끈 뒤(트레이 아이콘에서 종료) 다시 켜면 보입니다.".into()
+        if cfg!(target_os = "macos") {
+            "Claude 데스크톱 앱에 이었습니다. Claude를 완전히 끈 뒤(⌘Q) 다시 켜면 보입니다.".into()
+        } else {
+            "Claude 데스크톱 앱에 이었습니다. Claude를 완전히 끈 뒤(트레이 아이콘에서 종료) 다시 켜면 보입니다.".into()
+        }
     } else {
         "Claude 데스크톱 앱에서 연결을 끊었습니다. Claude를 다시 켜면 반영됩니다.".into()
     })
@@ -250,7 +261,17 @@ mod tests {
         assert!(!file.exists());
 
         std::fs::write(&file, r#"{"preferences":{"keep":true}}"#).unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o600)).unwrap();
+        }
         rewrite(&file, Some("/app/desktop")).unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            assert_eq!(std::fs::metadata(&file).unwrap().permissions().mode() & 0o777, 0o600, "나만 읽던 파일은 고친 뒤에도 나만 읽는다");
+        }
         let now = parse(&std::fs::read_to_string(&file).unwrap()).unwrap();
         assert!(has_entry(&now) && now["preferences"]["keep"] == true);
         assert_eq!(std::fs::read_to_string(dir.join(BACKUP)).unwrap(), r#"{"preferences":{"keep":true}}"#);

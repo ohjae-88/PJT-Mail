@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<!-- 메일 속 바깥 그림은 http:// 주소가 많다(국세청·금융결제원 등). macOS는 묶음 앱에서 http 요청을
+	     기본으로 막으므로(ATS), 웹 화면 안의 내용에 한해서만 푼다. 앱이 직접 하는 접속(IMAP·SMTP·AI)은
+	     그대로 TLS만 쓴다. 그림은 사용자가 "그림 보기"를 고른 메일에서만 불러온다(html.rs의 CSP). -->
+	<key>NSAppTransportSecurity</key>
+	<dict>
+		<key>NSAllowsArbitraryLoadsInWebContent</key>
+		<true/>
+	</dict>
+</dict>
+</plist>
