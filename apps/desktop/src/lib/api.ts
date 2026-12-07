@@ -365,6 +365,8 @@ export interface ListQuery {
 
 export const api = {
   listAccounts: () => invoke<Account[]>('list_accounts'),
+  /** 왼쪽 메뉴의 계정 순서를 바꾼다 (위에서부터의 계정 번호) */
+  setAccountOrder: (ids: number[]) => invoke<void>('set_account_order', { ids }),
   presetFor: (email: string) => invoke<Preset | null>('preset_for', { email }),
   addAccount: (input: NewAccountInput) => invoke<Account>('add_account', { input }),
   removeAccount: (accountId: number) => invoke<void>('remove_account', { accountId }),

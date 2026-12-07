@@ -83,6 +83,13 @@ impl SyncError {
         )
     }
 
+    /// 맺어 둔 연결이 도중에 끊긴 오류인가. 서버가 오래 쉰 연결을 인사 없이 닫을 때 흔히 난다
+    /// ("peer closed connection without sending TLS close_notify").
+    pub fn is_dropped(&self) -> bool {
+        use async_imap::error::Error as Imap;
+        matches!(self, SyncError::Imap(Imap::Io(_) | Imap::ConnectionLost))
+    }
+
     /// 서버가 그 요청을 거절한 오류인가 (연결은 멀쩡하다).
     pub fn is_refused(&self) -> bool {
         use async_imap::error::Error as Imap;

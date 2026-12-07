@@ -108,10 +108,37 @@ struct AccountView {
     oauth: bool,
 }
 
+/// 사용자가 정한 계정 순서(계정 번호 목록)를 적어 두는 설정 칸.
+const ACCOUNT_ORDER: &str = "accounts.order";
+
+/// 계정을 사용자가 정한 순서로 놓는다. 순서에 없는 계정(새로 더한 것)은 뒤에 번호순으로 온다.
+fn in_order<T>(mut items: Vec<T>, order: &[AccountId], id: impl Fn(&T) -> AccountId) -> Vec<T> {
+    let place = |item: &T| order.iter().position(|o| *o == id(item)).unwrap_or(usize::MAX);
+    items.sort_by_key(|item| (place(item), id(item)));
+    items
+}
+
+fn account_order(state: &AppState) -> Vec<AccountId> {
+    state.store.setting(ACCOUNT_ORDER).ok().flatten().and_then(|json| serde_json::from_str(&json).ok()).unwrap_or_default()
+}
+
+/// 왼쪽 메뉴에 보이는 계정 순서를 바꾼다. `ids`는 위에서부터의 계정 번호.
+#[tauri::command]
+fn set_account_order(state: State<'_, AppState>, ids: Vec<AccountId>) -> CmdResult<()> {
+    let known: Vec<AccountId> = state.store.list_accounts().map_err(text)?.iter().map(|a| a.id).collect();
+    let mut order: Vec<AccountId> = Vec::new();
+    for id in ids {
+        if known.contains(&id) && !order.contains(&id) {
+            order.push(id);
+        }
+    }
+    state.store.set_setting(ACCOUNT_ORDER, &serde_json::to_string(&order).map_err(text)?).map_err(text)
+}
+
 #[tauri::command]
 fn list_accounts(state: State<'_, AppState>) -> CmdResult<Vec<AccountView>> {
     let unread = state.store.unread_counts().map_err(text)?;
-    let accounts = state.store.list_accounts().map_err(text)?;
+    let accounts = in_order(state.store.list_accounts().map_err(text)?, &account_order(&state), |a| a.id);
     Ok(accounts
         .into_iter()
         .map(|account| AccountView {
@@ -1149,6 +1176,7 @@ pub fn run() {
         .setup(|app| setup(app))
         .invoke_handler(guarded(tauri::generate_handler![
             list_accounts,
+            set_account_order,
             preset_for,
             add_account,
             remove_account,
@@ -1256,4 +1284,16 @@ pub fn run() {
             #[cfg(not(target_os = "macos"))]
             let _ = (app, event);
         });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::in_order;
+
+    #[test]
+    fn accounts_follow_the_saved_order_and_new_ones_come_last() {
+        assert_eq!(in_order(vec![1, 2, 3, 4], &[3, 1], |id| *id), vec![3, 1, 2, 4]);
+        assert_eq!(in_order(vec![1, 2, 3], &[], |id| *id), vec![1, 2, 3], "정한 순서가 없으면 번호순");
+        assert_eq!(in_order(vec![1, 2], &[9, 2], |id| *id), vec![2, 1], "지워진 계정 번호는 무시");
+    }
 }

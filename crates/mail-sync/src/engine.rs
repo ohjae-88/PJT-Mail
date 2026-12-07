@@ -109,6 +109,8 @@ const IDLE_TIMEOUT: Duration = Duration::from_secs(9 * 60);
 const POLL_INTERVAL: Duration = Duration::from_secs(60);
 /// 연결이 끊겼을 때 다시 붙기까지 기다리는 시간(차례로 늘어난다).
 const BACKOFF: [u64; 4] = [5, 15, 60, 300];
+/// 잘 받던 연결이 끊겼을 때 다시 잇기 전에 쉬는 시간(초).
+const RECONNECT_PAUSE: u64 = 3;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(tag = "state", rename_all = "lowercase")]
@@ -754,8 +756,15 @@ async fn run_account(
         };
         if synced_once {
             failures = 0;
+            // 잘 받던 연결이 끊긴 것은 고장이 아니다(서버가 쉰 연결을 닫는다). 알리지 않고 바로 다시 잇는다.
+            // 다시 잇는 데 실패하면 그때는 아래에서 오류로 보여 준다.
+            if error.is_dropped() {
+                tokio::time::sleep(Duration::from_secs(RECONNECT_PAUSE)).await;
+                continue;
+            }
         }
-        set_state(SyncState::Error { message: error.to_string() });
+        let message = if error.is_dropped() { format!("메일 서버와의 연결이 끊겼습니다. 곧 다시 잇습니다. ({error})") } else { error.to_string() };
+        set_state(SyncState::Error { message });
         // 비밀번호 문제는 기다려도 풀리지 않는다. 가장 긴 간격으로만 다시 해 본다.
         let wait = if error.is_auth() { BACKOFF[BACKOFF.len() - 1] } else { BACKOFF[failures.min(BACKOFF.len() - 1)] };
         failures += 1;

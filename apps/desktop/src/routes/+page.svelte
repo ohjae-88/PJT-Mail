@@ -80,6 +80,12 @@
   let rows = $state<MessageSummary[]>([]);
   let hasMore = $state(false);
   let open = $state<MessageView | null>(null);
+  /** 목록을 접고 메일을 프로그램 창 가득 본다 */
+  let solo = $state(false);
+  // 메일을 닫으면(폴더를 바꾸는 등) 다음 메일은 다시 목록과 함께 연다.
+  $effect(() => {
+    if (openId === null) solo = false;
+  });
   let openId = $state<number | null>(null);
   let opening = $state(false);
   let openError = $state('');
@@ -434,6 +440,31 @@
   }
 
   /** 폴더의 오른쪽 단추 메뉴 */
+  /** 계정을 `to`번째 자리로 옮긴다 (왼쪽 메뉴와 "계정별로 보기"의 순서). */
+  async function moveAccount(a: Account, to: number) {
+    const ids = accounts.map((x) => x.id).filter((id) => id !== a.id);
+    ids.splice(Math.max(0, Math.min(to, ids.length)), 0, a.id);
+    try {
+      await api.setAccountOrder(ids);
+      await loadAccounts();
+    } catch (err) {
+      say(String(err));
+    }
+  }
+
+  function accountMenu(e: MouseEvent, a: Account) {
+    e.preventDefault();
+    const at = accounts.findIndex((x) => x.id === a.id);
+    const last = accounts.length - 1;
+    const items: MenuItem[] = [
+      { label: '위로 옮기기', disabled: at <= 0, run: () => void moveAccount(a, at - 1) },
+      { label: '아래로 옮기기', disabled: at >= last, run: () => void moveAccount(a, at + 1) },
+      { label: '맨 위로', line: true, disabled: at <= 0, run: () => void moveAccount(a, 0) },
+      { label: '맨 아래로', disabled: at >= last, run: () => void moveAccount(a, last) },
+    ];
+    menu = { x: e.clientX, y: e.clientY, head: a.label, items };
+  }
+
   function folderMenu(e: MouseEvent, f: Folder) {
     e.preventDefault();
     const items: MenuItem[] = [];
@@ -700,6 +731,7 @@
   }
 
   function closeMail() {
+    solo = false;
     open = null;
     openId = null;
     openError = '';
@@ -836,7 +868,7 @@
     {#if accounts.length}
       <div class="sec">계정</div>
       {#each accounts as a (a.id)}
-        <div class="acct"><b>{a.label}</b><span title={a.email}>{a.email}</span></div>
+        <div class="acct" role="group" aria-label={a.label} title="오른쪽 단추: 계정 순서 바꾸기" oncontextmenu={(e) => accountMenu(e, a)}><b>{a.label}</b><span title={a.email}>{a.email}</span></div>
         {@const rest = (folders[a.id] ?? []).filter((f) => f.role !== 'inbox' && f.role !== 'quarantine')}
         {@const tucked = rest.filter((f) => !f.pinned).length}
         {@const wideOpen = expanded.includes(a.id)}
@@ -893,7 +925,7 @@
   {:else if view === 'approvals'}
     <Approvals onchange={() => void refresh()} />
   {/if}
-  <section class="view mail" class:reading={openId !== null} hidden={view !== 'mail'}>
+  <section class="view mail" class:reading={openId !== null} class:solo={solo && openId !== null} hidden={view !== 'mail'}>
     <div class="list">
       <div class="list-head">
         <div class="page-head">
@@ -1061,6 +1093,8 @@
             account={byId.get(m.summary.accountId)}
             onshowimages={() => openMail(m.summary.id, true)}
             onpopout={() => openMailWindow(m.summary.id, m.summary.subject)}
+            onexpand={() => (solo = !solo)}
+            expanded={solo}
             tools={{
               compose,
               flag: flagOpen,
@@ -1227,10 +1261,14 @@
   .back-row { margin-bottom: 12px; }
   @media (min-width: 1081px) {
     .back-row { display: none; }
+    /* 프로그램 기본 창으로 열기: 목록을 접고 메일만 창 가득 */
+    .mail.solo { grid-template-columns: 1fr; }
+    .mail.solo .list { display: none; }
   }
   @media (max-width: 1080px) {
     .mail.reading .list { display: none; }
     .mail.reading .read { display: flex; }
     .read .back { display: inline-flex; }
+    .read :global(.expand-btn) { display: none; } /* 좁은 창은 이미 메일만 보인다 */
   }
 </style>

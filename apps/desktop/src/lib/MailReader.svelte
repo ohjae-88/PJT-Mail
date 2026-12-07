@@ -5,12 +5,16 @@
   import type { ComposeKind } from './compose';
   import { fileSize, fullTime } from './format';
 
-  let { mail, account, onshowimages, onpopout, tools }: {
+  let { mail, account, onshowimages, onpopout, onexpand, expanded = false, tools }: {
     mail: MessageView;
     account: Account | undefined;
     onshowimages: () => void;
     /** 주면 제목 오른쪽에 "별도 창으로 열기" 단추가 보인다 */
     onpopout?: () => void;
+    /** 주면 그 왼쪽에 "프로그램 기본 창으로 열기" 단추가 보인다 (목록을 접고 창 가득 본다) */
+    onexpand?: () => void;
+    /** 지금 창 가득 보고 있다 (단추가 "목록과 함께 보기"로 바뀐다) */
+    expanded?: boolean;
     /** 주면 답장·전달·지우기 등 단추가 보인다 (본 창) */
     tools?: {
       compose: (kind: ComposeKind) => void;
@@ -92,6 +96,16 @@
 
 <div class="head">
   <h2>{s.subject || '(제목 없음)'}</h2>
+  {#if onexpand}
+    {@const name = expanded ? '목록과 함께 보기' : '프로그램 기본 창으로 열기'}
+    <button class="icon-btn expand-btn" title={name} aria-label={name} aria-pressed={expanded} onclick={onexpand}>
+      {#if expanded}
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="5" width="16" height="14" rx="1"/><path d="M10 5v14"/></svg>
+      {:else}
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="5" width="16" height="14" rx="1"/><path d="M4 9h16"/></svg>
+      {/if}
+    </button>
+  {/if}
   {#if onpopout}
     <button class="icon-btn" title="별도 창으로 열기" aria-label="별도 창으로 열기" onclick={onpopout}>
       <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 4h6v6"/><path d="M20 4l-9 9"/><path d="M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/></svg>
