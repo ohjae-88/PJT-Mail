@@ -63,6 +63,15 @@ body { display: flex; flex-direction: column; overflow: hidden; }
 .mrow .when { margin-left: auto; font-size: var(--fs-sm); color: var(--faint); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .mrow .subj { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .mrow .snip { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-sm); color: var(--faint); }
+.mrow .snip.sum { color: var(--ink-soft); } /* AI 요약: 본문 첫머리 대신 보여 준다 */
+.mrow .snip.sum .tag { margin-right: 6px; vertical-align: 1px; }
+/* 요약 카드: 요약이 있는 줄에 마우스를 잠깐(0.45초) 올리면 줄 오른쪽에(자리가 없으면 줄 아래에) 뜬다. 누를 것이 없어 마우스를 가로채지 않는다. */
+.sum-card { position: fixed; z-index: 90; box-sizing: border-box; width: 340px; padding: 12px 14px; border: 1px solid var(--line); border-radius: var(--r); background: var(--raise); box-shadow: var(--pop-shadow); color: var(--ink); pointer-events: none; }
+.sum-card .sec { font-size: 11px; font-weight: 700; letter-spacing: 0.06em; color: var(--ink-soft); margin-bottom: 4px; }
+.sum-card .sec.gap { margin-top: 10px; }
+.sum-card .sum { font-weight: 600; line-height: 1.5; word-break: break-word; }
+.sum-card .why { margin-top: 4px; font-size: var(--fs-sm); color: var(--ink-soft); line-height: 1.5; }
+.sum-card .snip { font-size: var(--fs-sm); color: var(--ink-soft); line-height: 1.5; display: -webkit-box; -webkit-line-clamp: 3; line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; word-break: break-word; }
 .mrow .marks { display: flex; gap: 4px; flex-wrap: wrap; margin-top: 5px; }
 .mrow.unread .from, .mrow.unread .subj { font-weight: 600; color: var(--ink); } /* 안 읽음: 굵게 + 점 */
 .dot { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--sat); align-self: center; }

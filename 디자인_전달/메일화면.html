@@ -100,12 +100,13 @@
           </div>
         </div>
 
-        <div class="mrow unread">
+        <!-- AI 요약이 있는 줄: 본문 첫머리 자리에 "요약" 딱지와 요약. 마우스를 올리면 요약 카드(.sum-card)가 뜬다 -->
+        <div class="mrow unread" data-sum="3차 설계 변경안에 대한 검토 의견을 수요일 오전까지 달라는 요청" data-why="AI 분류 · 중요 · 답장 필요 · 기한이 있는 회신 요청" data-snip="첨부한 변경안 확인하시고 수요일 오전까지 의견 부탁드립니다.">
           <input type="checkbox" aria-label="고르기">
           <div>
             <div class="l1"><span class="dot"></span><span class="from">박서연 팀장</span><span class="when">11:47</span></div>
             <div class="subj">[회신 요청] 3차 설계 변경안 검토 의견</div>
-            <div class="snip">첨부한 변경안 확인하시고 수요일 오전까지 의견 부탁드립니다.</div>
+            <div class="snip sum"><span class="tag">요약</span>3차 설계 변경안에 대한 검토 의견을 수요일 오전까지 달라는 요청</div>
             <div class="marks"><span class="tag">회사</span><span class="tag tag-c-pink">중요</span><span class="badge sm run">답장 필요</span><span class="clip">첨부 2</span></div>
           </div>
         </div>
@@ -580,6 +581,38 @@
     row.classList.remove('unread');
     row.querySelector('.dot')?.remove();
   });
+  // 요약 카드: 요약이 있는 줄에 마우스가 0.45초 머물면 줄 오른쪽에, 자리가 없으면 줄 아래에 띄운다. 스크롤하면 사라진다.
+  let sumCard = null;
+  let sumTimer;
+  const hideSum = () => { clearTimeout(sumTimer); sumCard?.remove(); sumCard = null; };
+  rows.querySelectorAll('.mrow[data-sum]').forEach((row) => {
+    row.addEventListener('mouseenter', () => {
+      clearTimeout(sumTimer);
+      sumTimer = setTimeout(() => {
+        hideSum();
+        const r = row.getBoundingClientRect();
+        const W = 340;
+        const beside = r.right + 8 + W <= window.innerWidth;
+        const left = beside ? r.right + 8 : Math.max(8, Math.min(r.left + 24, window.innerWidth - W - 8));
+        const top = Math.max(8, Math.min(beside ? r.top : r.bottom + 4, window.innerHeight - 200));
+        sumCard = document.createElement('div');
+        sumCard.className = 'sum-card';
+        sumCard.setAttribute('role', 'tooltip');
+        sumCard.style.left = left + 'px';
+        sumCard.style.top = top + 'px';
+        const line = (cls, text) => { const d = document.createElement('div'); d.className = cls; d.textContent = text; sumCard.append(d); };
+        line('sec', 'AI 요약');
+        line('sum', row.dataset.sum);
+        line('why', row.dataset.why);
+        line('sec gap', '본문 첫머리');
+        line('snip', row.dataset.snip);
+        document.body.append(sumCard);
+      }, 450);
+    });
+    row.addEventListener('mouseleave', hideSum);
+  });
+  rows.addEventListener('scroll', hideSum);
+
   rows.addEventListener('change', () => {
     const n = rows.querySelectorAll('input:checked').length;
     bar.classList.toggle('idle', n === 0);
