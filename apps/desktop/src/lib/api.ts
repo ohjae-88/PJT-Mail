@@ -37,6 +37,21 @@ export interface RemoteSettings {
   /** "22:00" */
   quietFrom: string;
   quietTo: string;
+  /** 알림에 담을 것 */
+  parts: RemoteParts;
+}
+/** 알림에 담을 것. 기본은 계정 이름·보낸 사람·제목뿐이다. */
+export interface RemoteParts {
+  account: boolean;
+  sender: boolean;
+  subject: boolean;
+  /** AI가 쓴 한 줄 요약 */
+  summary: boolean;
+  /** 본문 앞부분 */
+  body: boolean;
+  bodyChars: number;
+  /** 첨부 파일의 이름·크기 */
+  attachments: boolean;
 }
 export interface RemoteStatus extends RemoteSettings { slackSet: boolean; telegramSet: boolean }
 export type RemoteChannel = 'slack' | 'telegram';
@@ -50,6 +65,16 @@ export interface McpStatus {
   pending: number;
   openAccounts: string[];
   closedAccounts: string[];
+}
+
+/** 채팅 AI 쪽에 이 앱이 이어져 있는지. */
+export interface McpConnect {
+  desktopFound: boolean;
+  desktopConnected: boolean;
+  /** 고치는 Claude 구성 파일 */
+  desktopFile: string;
+  codeFound: boolean;
+  codeConnected: boolean;
 }
 
 /** 채팅 AI가 올린 요청. 승인해야만 실행된다. */
@@ -414,6 +439,11 @@ export const api = {
   aiRules: () => invoke<AgentRule[]>('ai_rules'),
   aiAddRule: (pattern: string, kind: 'allow' | 'block') => invoke<void>('ai_add_rule', { pattern, kind }),
   aiDeleteRule: (id: number) => invoke<void>('ai_delete_rule', { id }),
+  aiModels: (provider: Provider) => invoke<string[]>('ai_models', { provider }),
+  aiAddImportant: (pattern: string) => invoke<void>('ai_add_important', { pattern }),
+  aiImportantWords: () => invoke<string[]>('ai_important_words'),
+  aiSetImportantWords: (words: string[]) => invoke<string[]>('ai_set_important_words', { words }),
+  aiApplyImportant: () => invoke<number>('ai_apply_important'),
   aiActions: () => invoke<AgentAction[]>('ai_actions'),
   aiClassifyInbox: () => invoke<BackfillResult>('ai_classify_inbox'),
   aiUndo: (actionId: number) => invoke<boolean>('ai_undo', { actionId }),
@@ -439,6 +469,9 @@ export const api = {
   snooze: (ids: number[], until: number) => invoke<number>('snooze', { ids, until }),
   unsnooze: (ids: number[]) => invoke<void>('unsnooze', { ids }),
   sideCounts: () => invoke<{ snoozed: number; outbox: number; approvals: number; mcpOn: boolean }>('side_counts'),
+  mcpConnectStatus: () => invoke<McpConnect>('mcp_connect_status'),
+  mcpConnectDesktop: (on: boolean) => invoke<string>('mcp_connect_desktop', { on }),
+  mcpConnectCode: (on: boolean) => invoke<string>('mcp_connect_code', { on }),
   remoteStatus: () => invoke<RemoteStatus>('remote_status'),
   remoteSave: (settings: RemoteSettings) => invoke<void>('remote_save', { settings }),
   /** 웹훅 주소·봇 토큰을 Keychain에 넣는다. 빈 값이면 지운다 */

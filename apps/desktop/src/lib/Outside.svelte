@@ -2,7 +2,7 @@
   // 설정의 바깥 서비스 연결: 원격 알림(Slack·Telegram), Google 로그인(Gmail), 채팅 AI 연결(MCP).
   // 주소·토큰·보안 비밀은 넣는 칸만 있고 다시 보여 주지 않는다(Keychain에만 둔다).
   import { onMount } from 'svelte';
-  import { api, type Account, type GoogleClient, type McpStatus, type RemoteChannel, type RemoteStatus } from './api';
+  import { api, type Account, type GoogleClient, type McpConnect, type McpStatus, type RemoteChannel, type RemoteParts, type RemoteStatus } from './api';
   import { SECURE_STORE } from './os';
 
   let { accounts, onchange }: { accounts: Account[]; onchange: () => void } = $props();
@@ -10,6 +10,7 @@
   let remote = $state<RemoteStatus | null>(null);
   let google = $state<GoogleClient | null>(null);
   let mcp = $state<McpStatus | null>(null);
+  let connect = $state<McpConnect | null>(null);
   let error = $state('');
   let notice = $state('');
   let busy = $state(false);
@@ -21,7 +22,7 @@
   let clientSecret = $state('');
 
   async function load() {
-    [remote, google, mcp] = await Promise.all([api.remoteStatus(), api.googleClient(), api.mcpStatus()]);
+    [remote, google, mcp, connect] = await Promise.all([api.remoteStatus(), api.googleClient(), api.mcpStatus(), api.mcpConnectStatus()]);
     clientId = google.clientId;
   }
 
@@ -51,6 +52,31 @@
     void run(() => api.remoteSave(settings));
   }
 
+  function savePart(change: Partial<RemoteParts>) {
+    if (!remote) return;
+    saveRemote({ parts: { ...remote.parts, ...change } });
+  }
+
+  const PARTS: { key: 'account' | 'sender' | 'subject' | 'summary' | 'attachments'; name: string }[] = [
+    { key: 'account', name: '계정 이름' },
+    { key: 'sender', name: '보낸 사람' },
+    { key: 'subject', name: '제목' },
+    { key: 'summary', name: 'AI 요약' },
+    { key: 'attachments', name: '첨부 파일 이름·크기' },
+  ];
+  /** 알림이 어떤 모양으로 가는지 보여 주는 예시 */
+  const sample = $derived.by(() => {
+    if (!remote) return '';
+    const p = remote.parts;
+    const head = [p.account ? '[회사]' : '', [p.sender ? '박세영 팀장' : '', p.subject ? '3동 설계 변경안 회신 요청' : ''].filter(Boolean).join(' · ')].filter(Boolean).join(' ');
+    return [
+      head || '중요한 메일이 왔습니다',
+      p.summary ? '요약: 3동 설계 변경안을 금요일까지 검토해 달라는 요청' : '',
+      p.body ? `본문: 안녕하세요. 지난 회의에서 말씀드린 3동 설계 변경안을 보내드립니다… (앞 ${p.bodyChars}자)` : '',
+      p.attachments ? '첨부: 변경안_3동.pdf (2.5MB)' : '',
+    ].filter(Boolean).join('\n');
+  });
+
   function toggleAccount(id: number, on: boolean) {
     if (!remote) return;
     saveRemote({ accounts: on ? [...remote.accounts, id] : remote.accounts.filter((a) => a !== id) });
@@ -72,7 +98,7 @@
     });
 
   const desktopConfig = $derived(mcp ? JSON.stringify({ mcpServers: { 'pjt-email': { command: mcp.program, args: ['--mcp'] } } }, null, 2) : '');
-  const codeCommand = $derived(mcp ? `claude mcp add pjt-email -- "${mcp.program}" --mcp` : '');
+  const codeCommand = $derived(mcp ? `claude mcp add --scope user pjt-email -- "${mcp.program}" --mcp` : '');
 
   async function copy(text: string) {
     try {
@@ -92,7 +118,7 @@
   <div class="panel">
     <b class="head">중요한 메일을 Slack·Telegram으로 알리기</b>
     <p class="muted note">
-      "중요"로 분류된 새 메일이 오면 <b>계정 이름 · 보낸 사람 · 제목</b> 한 줄만 보냅니다. 본문과 첨부는 보내지 않습니다.
+      "중요"로 분류된 새 메일이 오면 아래 "알림에 담을 것"에서 고른 내용을 보냅니다. 처음에는 <b>계정 이름 · 보낸 사람 · 제목</b> 한 줄만 보냅니다.
       AI 분류를 켜 둔 상태에서 동작하고, 주소와 토큰은 {SECURE_STORE}에만 둡니다.
     </p>
 
@@ -137,6 +163,26 @@
         {/each}
       </div>
     {/if}
+
+    <div class="os-sub">알림에 담을 것</div>
+    <div class="line">
+      {#each PARTS as part (part.key)}
+        <label class="os-check"><input type="checkbox" checked={remote.parts[part.key]} disabled={busy} onchange={(e) => savePart({ [part.key]: e.currentTarget.checked })} /> {part.name}</label>
+      {/each}
+    </div>
+    <div class="line os-row">
+      <label class="os-check"><input type="checkbox" checked={remote.parts.body} disabled={busy} onchange={(e) => savePart({ body: e.currentTarget.checked })} /> 본문 앞부분</label>
+      <input class="input num os-chars" type="number" min="50" max="1000" step="50" aria-label="본문 글자 수" value={remote.parts.bodyChars} disabled={busy || !remote.parts.body} onchange={(e) => savePart({ bodyChars: Number(e.currentTarget.value) || 200 })} />
+      <span class="muted">자까지 (50~1000)</span>
+    </div>
+    {#if remote.parts.body || remote.parts.summary || remote.parts.attachments}
+      <div class="band warn os-row">
+        {[remote.parts.summary ? 'AI 요약' : '', remote.parts.body ? '본문 앞부분' : '', remote.parts.attachments ? '첨부 파일 이름' : ''].filter(Boolean).join(' · ')}을(를) 켜면 메일 내용이 Slack·Telegram 서버로 나가 그 대화방에 남습니다.
+        첨부 파일 자체는 보내지 않습니다.
+      </div>
+    {/if}
+    <pre class="os-code os-row" aria-label="알림 예시">{sample}</pre>
+    <span class="help">위는 예시입니다. AI 요약은 AI가 분류한 메일에만, 첨부 이름은 본문을 받아 둔 메일에만 붙습니다.</span>
 
     <div class="os-sub">방해 금지 시간</div>
     <div class="line">
@@ -196,15 +242,44 @@
       {/if}
     </p>
 
-    {#if mcp.enabled}
-      <div class="os-sub">Claude 데스크톱 앱에 잇기</div>
-      <p class="muted note os-tight">Claude 설정 &gt; 개발자 &gt; 구성 편집으로 여는 파일에 아래 내용을 넣고 Claude를 다시 켭니다.</p>
-      <pre class="os-code">{desktopConfig}</pre>
-      <div class="line os-row"><button class="btn btn-sm" onclick={() => copy(desktopConfig)}>복사</button></div>
+    {#if mcp.enabled && connect}
+      <div class="os-sub">Claude 데스크톱 앱 {#if connect.desktopConnected}<span class="badge sm ok">이어짐</span>{:else if !connect.desktopFound}<span class="badge sm">앱 없음</span>{/if}</div>
+      <div class="line">
+        {#if connect.desktopConnected}
+          <button class="btn btn-sm" disabled={busy} onclick={() => run(() => api.mcpConnectDesktop(false))}>연결 끊기</button>
+          <button class="btn btn-text btn-sm" disabled={busy} onclick={() => run(() => api.mcpConnectDesktop(true))}>다시 잇기</button>
+        {:else}
+          <button class="btn btn-sm" disabled={busy || !connect.desktopFound} onclick={() => run(() => api.mcpConnectDesktop(true))}>Claude 데스크톱 앱에 잇기</button>
+        {/if}
+        <span class="muted os-hint">
+          {#if connect.desktopFound}Claude 구성 파일에 이 앱 항목 하나만 넣습니다. 고치기 전 파일은 같은 폴더에 남겨 둡니다. 이은 뒤 Claude를 완전히 껐다 켜세요.
+          {:else}Claude 데스크톱 앱을 설치해 한 번 실행한 뒤 이 화면을 다시 열어 주세요.{/if}
+        </span>
+      </div>
+      {#if connect.desktopFile}<p class="muted note os-tight os-row os-path">고치는 파일: {connect.desktopFile}</p>{/if}
 
-      <div class="os-sub">Claude Code에 잇기</div>
-      <pre class="os-code">{codeCommand}</pre>
-      <div class="line os-row"><button class="btn btn-sm" onclick={() => copy(codeCommand)}>복사</button></div>
+      <div class="os-sub">Claude Code {#if connect.codeConnected}<span class="badge sm ok">이어짐</span>{:else if !connect.codeFound}<span class="badge sm">프로그램 없음</span>{/if}</div>
+      <div class="line">
+        {#if connect.codeConnected}
+          <button class="btn btn-sm" disabled={busy} onclick={() => run(() => api.mcpConnectCode(false))}>연결 끊기</button>
+          <button class="btn btn-text btn-sm" disabled={busy} onclick={() => run(() => api.mcpConnectCode(true))}>다시 잇기</button>
+        {:else}
+          <button class="btn btn-sm" disabled={busy || !connect.codeFound} onclick={() => run(() => api.mcpConnectCode(true))}>Claude Code에 잇기</button>
+        {/if}
+        <span class="muted os-hint">{connect.codeFound ? 'Claude Code의 공식 명령(claude mcp add)으로 모든 폴더에서 쓰도록 잇습니다.' : 'Claude Code를 설치한 뒤 이 화면을 다시 열어 주세요.'}</span>
+      </div>
+
+      <details class="os-manual">
+        <summary>직접 넣는 방법 보기</summary>
+        <div class="os-sub">Claude 데스크톱 앱</div>
+        <p class="muted note os-tight">Claude 설정 &gt; 개발자 &gt; 구성 편집으로 여는 파일에 아래 내용을 넣고 Claude를 다시 켭니다.</p>
+        <pre class="os-code">{desktopConfig}</pre>
+        <div class="line os-row"><button class="btn btn-sm" onclick={() => copy(desktopConfig)}>복사</button></div>
+
+        <div class="os-sub">Claude Code</div>
+        <pre class="os-code">{codeCommand}</pre>
+        <div class="line os-row"><button class="btn btn-sm" onclick={() => copy(codeCommand)}>복사</button></div>
+      </details>
     {/if}
   </div>
 {/if}
@@ -223,6 +298,14 @@
   .os-grow { flex: 1 1 260px; min-width: 0; }
   .os-chat { flex: 0 1 220px; }
   .os-time { width: 120px; }
+  .os-hint { flex: 1 1 260px; font-size: var(--fs-sm); line-height: 1.5; }
+  .os-path { word-break: break-all; user-select: text; }
+  .os-sub .badge { margin-left: 6px; font-weight: 400; }
+  .os-manual { margin-top: 16px; font-size: var(--fs); }
+  .os-manual summary { cursor: pointer; color: var(--ink-soft); font-size: var(--fs-sm); }
+  .os-manual summary:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
+  .os-chars { width: 90px; }
+  .help { display: block; margin-top: 4px; font-size: var(--fs-sm); color: var(--ink-soft); }
   .os-sub { margin: 16px 0 6px; font-size: var(--fs-sm); font-weight: 600; }
   .os-check { display: inline-flex; align-items: center; gap: 6px; }
   .os-check input, .row input { accent-color: var(--gold-deep); }

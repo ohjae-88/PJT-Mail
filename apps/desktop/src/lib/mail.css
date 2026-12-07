@@ -63,6 +63,8 @@ body { display: flex; flex-direction: column; overflow: hidden; }
 .mrow .when { margin-left: auto; font-size: var(--fs-sm); color: var(--faint); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .mrow .subj { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .mrow .snip { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-sm); color: var(--faint); }
+.mrow .snip.sum { color: var(--ink-soft); } /* AI 요약: 본문 첫머리 대신 보여 준다 */
+.mrow .snip.sum .tag { margin-right: 6px; vertical-align: 1px; }
 .mrow .marks { display: flex; gap: 4px; flex-wrap: wrap; margin-top: 5px; }
 .mrow.unread .from, .mrow.unread .subj { font-weight: 600; color: var(--ink); } /* 안 읽음: 굵게 + 점 */
 .dot { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--sat); align-self: center; }

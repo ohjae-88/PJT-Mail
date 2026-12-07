@@ -10,6 +10,10 @@ pub struct Context<'a> {
     /// 내 계정 주소에서 온 메일이다
     pub own_address: bool,
     pub rules: &'a [AgentRule],
+    /// 사용자가 적어 둔 중요 낱말. 제목이나 본문에 들어 있으면 중요한 메일이다
+    pub important_words: &'a [String],
+    /// 내가 보낸 메일이고, 받는 사람 가운데 중요한 사람으로 정해 둔 이가 있다
+    pub to_important: bool,
 }
 
 /// 규칙의 판단.
@@ -20,6 +24,36 @@ pub struct Verdict {
     pub never_spam: bool,
     /// 규칙만으로 충분히 분명하다 (외부 AI에 묻지 않는다)
     pub confident: bool,
+    /// 사용자가 정한 까닭(중요한 사람·중요 낱말)으로 중요하다. AI가 답해도 "중요"는 그대로 둔다
+    pub keep_important: bool,
+}
+
+/// 사용자가 정해 둔 것 때문에 중요한 메일이면 그 까닭을 돌려준다.
+/// 차단 목록에 있는 보낸 곳이면 아니다(차단이 먼저다).
+pub fn important_reason(mail: &MailFacts, ctx: &Context<'_>) -> Option<String> {
+    let sender = mail.from.as_ref().map(|a| a.email.trim().to_lowercase()).unwrap_or_default();
+    match matching_rule(ctx.rules, &sender) {
+        Some(AgentRule { kind: RuleKind::Block, .. }) | Some(AgentRule { kind: RuleKind::Category, category: Some(Category::Spam), .. }) => {
+            return None;
+        }
+        Some(AgentRule { kind: RuleKind::Category, category: Some(Category::Important), .. }) => {
+            return Some("중요한 사람으로 정해 둔 보낸 곳".into());
+        }
+        _ => {}
+    }
+    if ctx.own_address && ctx.to_important {
+        return Some("중요한 사람에게 보낸 메일".into());
+    }
+    important_word(mail, ctx.important_words).map(|w| format!("중요 낱말 \"{w}\"이(가) 들어 있음"))
+}
+
+/// 제목이나 본문에 들어 있는 첫 중요 낱말 (대소문자는 가리지 않는다).
+fn important_word<'a>(mail: &MailFacts, words: &'a [String]) -> Option<&'a str> {
+    if words.is_empty() {
+        return None;
+    }
+    let text = format!("{}\n{}", mail.subject, mail.body).to_lowercase();
+    words.iter().map(|w| w.trim()).find(|w| !w.is_empty() && text.contains(&w.to_lowercase()))
 }
 
 const BILL_WORDS: [&str; 13] = [
@@ -47,6 +81,12 @@ pub fn judge(mail: &MailFacts, ctx: &Context<'_>) -> Verdict {
         },
         never_spam,
         confident,
+        keep_important: false,
+    };
+    let important = |reason: &str, never_spam, confident| {
+        let mut v = done(Category::Important, 80, 0, reason, never_spam, confident);
+        v.keep_important = true;
+        v
     };
 
     // 0단계: 사용자가 정해 둔 것이 가장 먼저다.
@@ -54,9 +94,12 @@ pub fn judge(mail: &MailFacts, ctx: &Context<'_>) -> Verdict {
         Some(AgentRule { kind: RuleKind::Block, .. }) | Some(AgentRule { kind: RuleKind::Category, category: Some(Category::Spam), .. }) => {
             return done(Category::Spam, 0, 100, "차단 목록에 있는 보낸 곳", false, true);
         }
+        // 중요한 사람: 분류는 정해졌지만 요약·답장 필요 여부는 AI가 더할 수 있다.
+        Some(AgentRule { kind: RuleKind::Category, category: Some(Category::Important), .. }) => {
+            return important("중요한 사람으로 정해 둔 보낸 곳", true, false);
+        }
         Some(AgentRule { kind: RuleKind::Category, category: Some(category), .. }) => {
-            let importance = if *category == Category::Important { 80 } else { 30 };
-            return done(*category, importance, 0, "이 보낸 곳은 직접 정한 분류를 따름", true, true);
+            return done(*category, 30, 0, "이 보낸 곳은 직접 정한 분류를 따름", true, true);
         }
         _ => {}
     }
@@ -82,6 +125,14 @@ pub fn judge(mail: &MailFacts, ctx: &Context<'_>) -> Verdict {
     let spam_score = spam_score.min(100);
     if spam_score >= crate::pipeline::QUARANTINE_AT {
         return done(Category::Spam, 0, spam_score, "발신 인증에 실패한 광고 메일", false, true);
+    }
+
+    // 사용자가 정한 중요한 사람·중요 낱말은 헤더·제목으로 하는 짐작보다 먼저다.
+    if ctx.own_address && ctx.to_important {
+        return important("중요한 사람에게 보낸 메일", true, true);
+    }
+    if let Some(reason) = important_reason(mail, ctx) {
+        return important(&reason, never_spam, false);
     }
 
     let robot = ROBOT_SENDERS.iter().any(|w| sender.split('@').next().unwrap_or_default().contains(w));
@@ -139,7 +190,7 @@ pub(crate) mod tests {
         AgentRule { id: 0, pattern: pattern.into(), kind, category }
     }
 
-    const NOBODY: Context<'static> = Context { known_sender: false, own_address: false, rules: &[] };
+    const NOBODY: Context<'static> = Context { known_sender: false, own_address: false, rules: &[], important_words: &[], to_important: false };
     const FAILED: Signals = Signals { spf: Some(false), dkim: None, dmarc: Some(false), list: false, bulk: false };
 
     #[test]
@@ -206,5 +257,40 @@ pub(crate) mod tests {
         assert_eq!(stranger.classification.category, Category::Normal);
         assert!(!stranger.confident);
         assert!(judge_one("", "제목만", Signals::default()).classification.spam_score > 0);
+    }
+
+    #[test]
+    fn people_and_words_the_user_picked_make_mail_important() {
+        let rules = [
+            rule("@court.example", RuleKind::Category, Some(Category::Important)),
+            rule("spam@firm.example", RuleKind::Block, None),
+        ];
+        let words = ["소장".to_string(), "Deadline".to_string()];
+        let ctx = Context { rules: &rules, important_words: &words, ..NOBODY };
+
+        // 중요한 사람: 자동 발송 표시가 있어도 중요하고, 격리하지 않는다.
+        let person = judge(&mail("no-reply@court.example", "(광고) 안내", FAILED), &ctx);
+        assert_eq!(person.classification.category, Category::Important);
+        assert!(person.never_spam && person.keep_important && !person.confident);
+
+        // 중요 낱말: 제목이든 본문이든, 대소문자를 가리지 않는다.
+        let subject = judge(&mail("lee@daehan.example", "소장 부본 송달", Signals::default()), &ctx);
+        assert_eq!(subject.classification.category, Category::Important);
+        assert!(subject.classification.reason.contains("소장") && subject.keep_important);
+        let mut body = mail("news@archi.example", "이번 주", Signals { list: true, ..Default::default() });
+        body.body = "the DEADLINE is friday".into();
+        assert_eq!(judge(&body, &ctx).classification.category, Category::Important);
+
+        // 차단이 먼저고, 인증에 실패한 광고는 낱말이 있어도 격리한다.
+        assert_eq!(judge(&mail("spam@firm.example", "소장", Signals::default()), &ctx).classification.category, Category::Spam);
+        assert_eq!(judge(&mail("x@bad.example", "(광고) 소장", FAILED), &ctx).classification.category, Category::Spam);
+        assert_eq!(important_reason(&mail("spam@firm.example", "소장", Signals::default()), &ctx), None);
+
+        // 중요한 사람에게 내가 보낸 메일.
+        let sent = Context { own_address: true, to_important: true, ..NOBODY };
+        let v = judge(&mail("me@my.example", "회신드립니다", Signals::default()), &sent);
+        assert_eq!(v.classification.category, Category::Important);
+        assert!(v.confident);
+        assert_eq!(judge(&mail("lee@daehan.example", "안녕하세요", Signals::default()), &ctx).classification.category, Category::Normal);
     }
 }

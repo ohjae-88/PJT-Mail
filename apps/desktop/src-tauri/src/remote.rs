@@ -1,9 +1,10 @@
 //! 원격 알림을 앱에 잇는 자리: 설정 읽기·쓰기, 보낼지 판단, 보내기.
 //!
 //! 기본은 꺼져 있다. 서비스를 켜고, 알릴 계정을 고르고, 주소·토큰을 넣어야만 나간다.
-//! 나가는 것은 "계정 이름 · 보낸 사람 · 제목" 한 줄뿐이다. 주소·토큰은 Keychain에만 둔다.
+//! 기본으로 나가는 것은 "계정 이름 · 보낸 사람 · 제목" 한 줄이다. AI 요약·본문 앞부분·첨부 이름은
+//! 사용자가 설정에서 켰을 때만 덧붙인다(본문은 기본 꺼짐). 주소·토큰은 OS 보안 저장소에만 둔다.
 
-use mail_agent::remote::{self as wire, Line, Remote};
+use mail_agent::remote::{self as wire, Notice, Remote};
 use mail_core::model::{AccountId, MailFacts};
 use mail_core::platform::{CredentialStore, SecretKind};
 use serde::{Deserialize, Serialize};
@@ -32,11 +33,35 @@ pub struct Settings {
     /// "22:00"
     quiet_from: String,
     quiet_to: String,
+    /// 알림에 담을 것
+    parts: Parts,
+}
+
+/// 알림에 담을 것. 기본은 계정 이름·보낸 사람·제목이고, 메일 내용(요약·본문·첨부 이름)은 꺼져 있다.
+#[derive(Clone, Serialize, Deserialize, PartialEq, Debug)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Parts {
+    account: bool,
+    sender: bool,
+    subject: bool,
+    /// AI가 쓴 한 줄 요약
+    summary: bool,
+    /// 본문 앞부분
+    body: bool,
+    body_chars: usize,
+    /// 첨부 파일의 이름과 크기 (파일은 보내지 않는다)
+    attachments: bool,
+}
+
+impl Default for Parts {
+    fn default() -> Self {
+        Self { account: true, sender: true, subject: true, summary: false, body: false, body_chars: 200, attachments: false }
+    }
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { slack: false, telegram: false, chat_id: String::new(), accounts: Vec::new(), quiet: false, quiet_from: "22:00".into(), quiet_to: "07:00".into() }
+        Self { slack: false, telegram: false, chat_id: String::new(), accounts: Vec::new(), quiet: false, quiet_from: "22:00".into(), quiet_to: "07:00".into(), parts: Parts::default() }
     }
 }
 
@@ -114,9 +139,22 @@ pub async fn on_important(state: &AppState, account_id: AccountId, mails: &[&Mai
         return;
     }
     let label = state.store.get_account(account_id).ok().flatten().map(|a| a.label).unwrap_or_default();
+    let p = &s.parts;
     for mail in mails.iter().take(MAX_AT_ONCE) {
         let sender = mail.from.as_ref().map(|a| a.name.clone().filter(|n| !n.is_empty()).unwrap_or_else(|| a.email.clone())).unwrap_or_default();
-        let _ = send(state, &s, &wire::line(&Line { account: &label, sender: &sender, subject: &mail.subject })).await;
+        // 요약과 첨부 이름은 저장해 둔 것에서 읽는다 (고르지 않았으면 읽지 않는다).
+        let full = (p.summary || p.attachments).then(|| state.store.get_message(mail.id).ok().flatten()).flatten();
+        let summary = full.as_ref().and_then(|m| m.summary.classification.as_ref()).map(|c| c.summary.as_str());
+        let text = wire::notice(&Notice {
+            account: p.account.then_some(label.as_str()),
+            sender: p.sender.then_some(sender.as_str()),
+            subject: p.subject.then_some(mail.subject.as_str()),
+            summary: summary.filter(|_| p.summary),
+            body: p.body.then_some((mail.body.as_str(), p.body_chars)),
+            attachments: full.iter().filter(|_| p.attachments).flat_map(|m| &m.attachments).map(|f| (f.name.as_str(), f.size)).collect(),
+            has_attachments: p.attachments && mail.has_attachments,
+        });
+        let _ = send(state, &s, &text).await;
     }
     if mails.len() > MAX_AT_ONCE {
         let _ = send(state, &s, &format!("[{label}] 중요한 메일이 {}통 더 있습니다", mails.len() - MAX_AT_ONCE)).await;
@@ -132,6 +170,7 @@ pub fn remote_status(state: State<'_, AppState>) -> Status {
 pub fn remote_save(state: State<'_, AppState>, settings: Settings) -> CmdResult<()> {
     let mut s = settings;
     s.chat_id = s.chat_id.trim().to_string();
+    s.parts.body_chars = s.parts.body_chars.clamp(*wire::BODY_CHARS.start(), *wire::BODY_CHARS.end());
     if s.quiet && (wire::parse_clock(&s.quiet_from).is_none() || wire::parse_clock(&s.quiet_to).is_none()) {
         return Err("방해 금지 시간을 22:00 같은 모양으로 넣어 주세요.".into());
     }
@@ -205,5 +244,8 @@ mod tests {
         let s: Settings = serde_json::from_str(r#"{"slack":true,"accounts":[2]}"#).unwrap();
         assert!(s.slack && !s.telegram);
         assert_eq!(s.quiet_from, "22:00");
+        // 예전 설정은 전과 같이 한 줄만 보낸다: 메일 내용은 켜지 않는다.
+        assert_eq!(s.parts, Parts::default());
+        assert!(s.parts.subject && !s.parts.body && !s.parts.summary && !s.parts.attachments);
     }
 }

@@ -1059,6 +1059,18 @@ impl Store {
         Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
     }
 
+    /// 받은편지함·보낸메일함의 최근 메일 (최근 것부터). 바뀐 중요 설정을 받아 둔 메일에 적용할 때 쓴다.
+    pub fn recent_mail(&self, limit: u32) -> Result<Vec<MessageId>> {
+        let conn = self.conn();
+        let mut stmt = conn.prepare(&format!(
+            "SELECT m.id FROM {SUMMARY_FROM}
+             WHERE f.role IN ('inbox', 'sent') AND m.deleted = 0
+             ORDER BY m.date DESC LIMIT ?1"
+        ))?;
+        let rows = stmt.query_map([limit], |r| r.get(0))?;
+        Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+    }
+
     /// 격리함에 있는 메일 수 (모든 계정).
     pub fn quarantine_count(&self) -> Result<u32> {
         Ok(self.conn().query_row(

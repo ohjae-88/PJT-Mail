@@ -52,17 +52,25 @@ pub async fn decide<C: Classifier>(mail: &MailFacts, ctx: &Context<'_>, policy: 
 fn merge(rule: &Verdict, ai: AiVerdict) -> Classification {
     let spam_score = if rule.never_spam { 0 } else { ai.spam_confidence.max(rule.classification.spam_score) };
     let category = match ai.category {
-        Category::Spam if rule.never_spam => Category::Normal,
         _ if spam_score >= QUARANTINE_AT => Category::Spam,
+        // 사용자가 정한 중요한 사람·중요 낱말은 AI가 낮추지 못한다.
+        _ if rule.keep_important => Category::Important,
+        Category::Spam if rule.never_spam => Category::Normal,
         other => other,
     };
+    let kept = rule.keep_important && category == Category::Important;
     Classification {
         category,
-        importance: if category == Category::Spam { 0 } else { ai.importance },
+        importance: match category {
+            Category::Spam => 0,
+            _ if kept => ai.importance.max(rule.classification.importance),
+            _ => ai.importance,
+        },
         spam_score,
         needs_reply: ai.needs_reply && category != Category::Spam,
         summary: ai.summary,
-        reason: ai.reason,
+        // 왜 중요한지는 사용자가 정한 까닭을 보여 준다.
+        reason: if kept { rule.classification.reason.clone() } else { ai.reason },
         source: ClassSource::Ai,
     }
 }
@@ -111,7 +119,7 @@ mod tests {
         }
     }
 
-    const NOBODY: Context<'static> = Context { known_sender: false, own_address: false, rules: &[] };
+    const NOBODY: Context<'static> = Context { known_sender: false, own_address: false, rules: &[], important_words: &[], to_important: false };
     const ALL_ON: Policy = Policy { use_ai: true, may_quarantine: true };
     const FAILED: Signals = Signals { spf: Some(false), dkim: None, dmarc: Some(false), list: false, bulk: false };
 
@@ -183,6 +191,21 @@ mod tests {
         assert_eq!(ai.calls(), 1);
         assert_eq!(d.classification.spam_score, 45);
         assert!(!d.quarantine);
+    }
+
+    #[tokio::test]
+    async fn the_ai_adds_a_summary_but_cannot_demote_what_the_user_marked_important() {
+        let ai = Fake::says(Category::Newsletter, 10);
+        let words = ["견적".to_string()];
+        let ctx = Context { important_words: &words, ..NOBODY };
+        let d = decide(&stranger(), &ctx, ALL_ON, Some(&ai)).await;
+        assert_eq!(ai.calls(), 1);
+        assert_eq!((d.classification.category, d.classification.source), (Category::Important, ClassSource::Ai));
+        assert_eq!(d.classification.summary, "요약");
+        assert!(d.classification.reason.contains("견적") && d.classification.importance >= 80);
+        // AI가 스팸이라고 강하게 말하면(85 이상) 낱말만으로는 막지 못한다.
+        let spam = decide(&stranger(), &ctx, ALL_ON, Some(&Fake::says(Category::Spam, 95))).await;
+        assert_eq!(spam.classification.category, Category::Spam);
     }
 
     #[tokio::test]

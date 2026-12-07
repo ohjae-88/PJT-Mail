@@ -41,16 +41,22 @@
   const s = $derived(mail.summary);
 
   /** 이 발신자의 바깥 그림을 앞으로 막지 않게 적어 두고, 지금 메일도 그림과 함께 다시 연다. */
-  async function alwaysShow() {
-    const email = s.from?.email;
-    if (!email) return;
+  async function alwaysShow(entry: string | undefined = s.from?.email) {
+    if (!entry) return;
     try {
-      await api.setImageSender(email, true);
+      await api.setImageSender(entry, true);
     } catch {
       // 적어 두지 못해도 이번 메일의 그림은 보여 준다.
     }
     onshowimages();
   }
+  /** 누구나 주소를 만들 수 있는 메일 서비스. 도메인으로 묶으면 안 된다. */
+  const OPEN_DOMAINS = ['naver.com', 'gmail.com', 'daum.net', 'hanmail.net', 'kakao.com', 'nate.com', 'outlook.com', 'hotmail.com', 'live.com', 'yahoo.com', 'icloud.com', 'me.com'];
+  /** 보낸 사람의 도메인 줄(@b.c). 묶을 만한 도메인이 아니면 없다. */
+  const senderDomain = $derived.by(() => {
+    const domain = s.from?.email.split('@')[1]?.toLowerCase();
+    return domain && !OPEN_DOMAINS.includes(domain) ? `@${domain}` : '';
+  });
   const c = $derived(mail.summary.classification);
   /** 직접 고를 수 있는 분류 (스팸은 "스팸으로" 단추로 한다) */
   const LABELS: Category[] = ['important', 'normal', 'bill', 'newsletter', 'notice'];
@@ -146,7 +152,10 @@
     바깥 그림을 막았습니다. 보낸 곳이 읽음 여부를 알 수 없게 하기 위함입니다.
     <button class="btn btn-text btn-sm" onclick={onshowimages}>그림 보기</button>
     {#if s.from?.email}
-      <button class="btn btn-text btn-sm" title="{s.from.email}이(가) 보낸 메일은 앞으로 그림을 막지 않습니다. 설정에서 되돌릴 수 있습니다." onclick={alwaysShow}>이 발신자 그림은 항상 보기</button>
+      <button class="btn btn-text btn-sm" title="{s.from.email}이(가) 보낸 메일은 앞으로 그림을 막지 않습니다. 설정에서 되돌릴 수 있습니다." onclick={() => alwaysShow()}>이 발신자 그림은 항상 보기</button>
+      {#if senderDomain}
+        <button class="btn btn-text btn-sm" title="{senderDomain}에서 오는 메일은 앞으로 그림을 막지 않습니다. 보낸 곳 확인에 실패한 메일은 그대로 막습니다. 설정에서 되돌릴 수 있습니다." onclick={() => alwaysShow(senderDomain)}>{senderDomain} 전체 항상 보기</button>
+      {/if}
     {/if}
   </div>
 {/if}

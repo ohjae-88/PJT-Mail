@@ -5,6 +5,8 @@
   import { fullTime } from './format';
   import { AUTOSTART_HELP, SECURE_STORE } from './os';
   import Backup from './Backup.svelte';
+  import ImageSenders from './ImageSenders.svelte';
+  import Important from './Important.svelte';
   import Outside from './Outside.svelte';
 
   let { accounts, onchange }: {
@@ -20,9 +22,14 @@
 
   let ai = $state<AiStatus | null>(null);
   let rules = $state<AgentRule[]>([]);
+  let importantWords = $state<string[]>([]);
+  /** 허용·차단 목록에 보일 규칙 (중요한 사람은 "중요하게 볼 것"에서 보여 준다) */
+  const listRules = $derived(rules.filter((r) => !(r.kind === 'category' && r.category === 'important')));
   let actions = $state<AgentAction[]>([]);
   /** 바깥 그림을 항상 보여 주는 발신자 */
   let imageSenders = $state<string[]>([]);
+  let imageDialog = $state(false);
+  const imageDomains = $derived(imageSenders.filter((e) => e.startsWith('@')).length);
   let aiError = $state('');
   let aiNotice = $state('');
   /** 입력 중인 API 키. 저장하면 지우고, 저장된 키는 다시 보여 주지 않는다 */
@@ -34,6 +41,14 @@
   let priceInInput = $state('');
   let priceOutInput = $state('');
   let testing = $state(false);
+  /** 고른 서비스에서 받아 온 모델 이름 */
+  let models = $state<string[]>([]);
+  /** 그 목록을 받아 온 서비스 (서비스를 바꾸면 다시 받는다) */
+  let modelsFor = '';
+  let modelsBusy = $state(false);
+  let modelsError = $state('');
+  /** 모델 이름을 목록에서 고르지 않고 직접 적는 중 */
+  let customModel = $state(false);
   let ruleInput = $state('');
   let ruleKind = $state<'allow' | 'block'>('block');
   let classifying = $state(false);
@@ -45,15 +60,42 @@
   const sendingAccounts = $derived(accounts.filter((a) => !a.aiExternalDisabled).length);
 
   async function loadAi() {
-    [ai, rules, actions] = await Promise.all([api.aiStatus(), api.aiRules(), api.aiActions()]);
+    [ai, rules, actions, importantWords] = await Promise.all([api.aiStatus(), api.aiRules(), api.aiActions(), api.aiImportantWords()]);
     capInput = String(ai.capUsd);
     const now = ai.providers.find((p) => p.id === ai?.provider);
     if (now) {
-      modelInput = now.model;
+      // 기본 모델은 빈 값으로 둔다 (목록의 "(추천)" 줄).
+      modelInput = now.model === now.defaultModel ? '' : now.model;
+      if (modelsFor !== now.id) {
+        modelsFor = now.id;
+        models = [];
+        modelsError = '';
+        customModel = false;
+        if (now.hasKey) void loadModels(now.id);
+      }
       baseInput = now.baseUrl;
       priceInInput = String(now.priceIn);
       priceOutInput = String(now.priceOut);
     }
+  }
+
+  /** 고를 수 있는 모델 이름을 서비스에서 받아 온다 (메일은 보내지 않는다). */
+  async function loadModels(provider: Provider) {
+    modelsBusy = true;
+    modelsError = '';
+    try {
+      const got = await api.aiModels(provider);
+      if (modelsFor === provider) models = got;
+    } catch (e) {
+      if (modelsFor === provider) modelsError = String(e);
+    } finally {
+      modelsBusy = false;
+    }
+  }
+
+  function pickModel(value: string) {
+    customModel = value === '__custom';
+    if (!customModel) modelInput = value;
   }
 
   onMount(async () => {
@@ -179,6 +221,29 @@
   }
 </script>
 
+{#snippet modelField(p: NonNullable<typeof service>)}
+  <div class="field">
+    <label for="ai-model">모델</label>
+    <select id="ai-model" class="select" value={customModel ? '__custom' : modelInput} onchange={(e) => pickModel(e.currentTarget.value)}>
+      <option value="">{p.defaultModel || '프로그램 기본값'} (추천)</option>
+      {#each models.filter((m) => m !== p.defaultModel) as m (m)}<option value={m}>{m}</option>{/each}
+      {#if !customModel && modelInput && !models.includes(modelInput)}<option value={modelInput}>{modelInput}</option>{/if}
+      <option value="__custom">직접 입력…</option>
+    </select>
+    {#if customModel}
+      <input class="input top-sm" aria-label="모델 이름 직접 입력" autocomplete="off" spellcheck="false" placeholder={p.defaultModel || '모델 이름'} bind:value={modelInput} />
+    {/if}
+    <span class="help">
+      {#if modelsBusy}모델 목록을 받는 중…
+      {:else if modelsError}목록을 받지 못했습니다. {modelsError}
+      {:else if p.cli}{models.length ? '프로그램이 받는 모델 별칭입니다.' : '목록이 없는 프로그램입니다. 다른 모델은 직접 입력해 주세요.'}
+      {:else if !p.hasKey}키를 저장하면 고를 수 있는 모델이 여기에 뜹니다.
+      {:else}이 키로 쓸 수 있는 모델 {models.length}개.{/if}
+      {#if p.hasKey && !p.cli && !modelsBusy}<button class="btn btn-text btn-sm" onclick={() => loadModels(p.id)}>목록 새로 받기</button>{/if}
+    </span>
+  </div>
+{/snippet}
+
 <section class="view main">
   <div class="page-head">
     <h1>설정</h1>
@@ -199,18 +264,15 @@
   <div class="sec-name">메일 속 바깥 그림</div>
   <div class="panel">
     <b class="head">그림을 항상 보는 발신자</b>
-    <p class="muted note">바깥 그림은 보낸 곳이 읽음 여부를 알 수 없도록 막아 둡니다. 메일 위 안내의 "이 발신자 그림은 항상 보기"로 고른 발신자만 막지 않습니다.</p>
-    {#if imageSenders.length === 0}
-      <div class="muted">고른 발신자가 없습니다.</div>
-    {:else}
-      {#each imageSenders as email (email)}
-        <div class="img-sender">
-          <span>{email}</span>
-          <button class="btn btn-text btn-sm" onclick={async () => { try { imageSenders = await api.setImageSender(email, false); } catch (e) { error = String(e); } }}>다시 막기</button>
-        </div>
-      {/each}
-    {/if}
+    <p class="muted note">바깥 그림은 보낸 곳이 읽음 여부를 알 수 없도록 막아 둡니다. 메일 위 안내에서 고르거나 아래 목록에 넣은 발신자만 막지 않습니다.</p>
+    <div class="line">
+      <button class="btn" disabled={!ready} onclick={() => (imageDialog = true)}>목록 관리</button>
+      <span class="muted">{imageSenders.length === 0 ? '고른 발신자가 없습니다.' : `주소 ${imageSenders.length - imageDomains}개 · 도메인 ${imageDomains}개`}</span>
+    </div>
   </div>
+  {#if imageDialog}
+    <ImageSenders list={imageSenders} onchange={(l) => (imageSenders = l)} onclose={() => (imageDialog = false)} />
+  {/if}
 
   <Backup {accounts} />
 
@@ -265,10 +327,7 @@
           </span>
         </div>
         <div class="fields">
-          <div class="field">
-            <label for="ai-model">모델 이름</label>
-            <input id="ai-model" class="input" autocomplete="off" spellcheck="false" placeholder={service.defaultModel || '프로그램 기본값'} bind:value={modelInput} />
-          </div>
+          {@render modelField(service)}
           <div class="field">
             <label for="ai-base">프로그램 자리</label>
             <input id="ai-base" class="input" autocomplete="off" spellcheck="false" placeholder="비워 두면 찾아서 씁니다" bind:value={baseInput} />
@@ -291,10 +350,7 @@
         </div>
 
         <div class="fields">
-          <div class="field">
-            <label for="ai-model">모델 이름</label>
-            <input id="ai-model" class="input" autocomplete="off" spellcheck="false" placeholder={service.defaultModel} bind:value={modelInput} />
-          </div>
+          {@render modelField(service)}
           <div class="field">
             <label for="ai-base">주소</label>
             <input id="ai-base" class="input" autocomplete="off" spellcheck="false" placeholder={service.defaultBaseUrl} bind:value={baseInput} />
@@ -311,7 +367,7 @@
         <div class="line">
           <button class="btn" onclick={saveService}>모델·값 저장</button>
           <button class="btn btn-text" onclick={resetService}>기본값으로</button>
-          <span class="muted">기본 모델 {service.defaultModel}. 모델 이름과 값은 서비스에서 자주 바뀌니 다르면 고쳐 주세요.</span>
+          <span class="muted">모델을 고른 뒤 저장해야 바뀝니다. 추천 모델이 아니면 값(100만 토큰당 달러)도 그 모델에 맞게 고쳐 주세요.</span>
         </div>
         {#if service.note}<div class="band top">{service.note}</div>{/if}
         {#if service.priceIn === 0 && service.priceOut === 0}
@@ -360,6 +416,8 @@
       {#if ai.lastError}<div class="band warn top">최근에 AI에 묻지 못했습니다. {ai.lastError}</div>{/if}
     </div>
 
+    <Important {rules} words={importantWords} onrun={change} onwords={(w) => (importantWords = w)} />
+
     <div class="panel">
       <b class="head">허용 · 차단 목록</b>
       <p class="muted note">주소(a@b.c)나 도메인(@b.c)으로 넣습니다. 주소록에 있는 사람과 내가 답장한 상대는 넣지 않아도 격리하지 않습니다.</p>
@@ -371,12 +429,12 @@
         </select>
         <button class="btn" disabled={!ruleInput.trim()} onclick={addRule}>더하기</button>
       </div>
-      {#if rules.length}
+      {#if listRules.length}
         <div class="table-wrap top">
           <table class="table">
             <thead><tr><th>보낸 곳</th><th>처리</th><th></th></tr></thead>
             <tbody>
-              {#each rules as r (r.id)}
+              {#each listRules as r (r.id)}
                 <tr>
                   <td>{r.pattern}</td>
                   <td>{ruleText(r)}</td>
@@ -436,7 +494,6 @@
   .row .muted { display: block; font-size: var(--fs-sm); line-height: 1.6; margin-top: 2px; }
   .row .muted.inline { display: inline; margin: 0; }
   .head { display: block; margin-bottom: 4px; }
-  .img-sender { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 4px 0; border-top: 1px solid var(--line-soft); }
   .note { margin: 0 0 12px; font-size: var(--fs-sm); line-height: 1.6; }
   .line { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
   .line .input { flex: 1 1 220px; min-width: 0; }
@@ -445,6 +502,8 @@
   .line .service { flex: 1 1 220px; min-width: 0; }
   .fields .field { min-width: 0; }
   .field.top { margin-top: 16px; }
+  .top-sm { margin-top: 6px; }
+  .help .btn { vertical-align: baseline; }
   .line .muted { font-size: var(--fs-sm); }
   .panel > .line { margin-top: 12px; }
   .field .lab, .field label { display: flex; align-items: center; justify-content: flex-start; gap: 6px; font-size: var(--fs); color: var(--ink-soft); }

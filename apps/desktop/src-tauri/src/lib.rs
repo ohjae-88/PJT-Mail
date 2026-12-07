@@ -1,10 +1,12 @@
 //! PJT Email 데스크톱 앱: 화면(Svelte)과 메일 코어를 잇는다.
 
 mod agent;
+mod connect;
 mod extras;
 mod files;
 mod gmail;
 mod html;
+mod images;
 mod hwp;
 mod keychain;
 mod locked;
@@ -265,15 +267,8 @@ struct MessageView {
     has_remote_images: bool,
 }
 
-/// 바깥 그림을 항상 보여 줄 발신자 주소(소문자)를 적어 두는 설정 칸.
-const IMAGE_SENDERS: &str = "images.trusted";
-
 fn image_senders(state: &AppState) -> Vec<String> {
-    state.store.setting(IMAGE_SENDERS).ok().flatten().and_then(|json| serde_json::from_str(&json).ok()).unwrap_or_default()
-}
-
-fn save_image_senders(state: &AppState, list: &[String]) -> CmdResult<()> {
-    state.store.set_setting(IMAGE_SENDERS, &serde_json::to_string(list).map_err(text)?).map_err(text)
+    state.store.setting(images::SETTING).ok().flatten().and_then(|json| serde_json::from_str(&json).ok()).unwrap_or_default()
 }
 
 #[tauri::command]
@@ -281,20 +276,22 @@ fn list_image_senders(state: State<'_, AppState>) -> Vec<String> {
     image_senders(&state)
 }
 
-/// 이 발신자의 메일은 바깥 그림을 항상 보여 준다 (`on`이 false면 다시 막는다).
+/// 이 발신자(주소 `a@b.c` 또는 도메인 `@b.c`)의 메일은 바깥 그림을 항상 보여 준다 (`on`이 false면 다시 막는다).
 #[tauri::command]
 fn set_image_sender(state: State<'_, AppState>, email: String, on: bool) -> CmdResult<Vec<String>> {
-    let email = email.trim().to_lowercase();
-    if email.is_empty() || !email.contains('@') {
-        return Err("발신자 주소가 없습니다.".into());
-    }
     let mut list = image_senders(&state);
-    list.retain(|e| *e != email);
+    let entry = match images::normalize(&email) {
+        Some(entry) => entry,
+        // 예전에 적어 둔 줄은 모양이 달라도 뺄 수 있어야 한다.
+        None if !on => email.trim().to_lowercase(),
+        None => return Err("주소(a@b.c)나 도메인(@b.c)으로 넣어 주세요.".into()),
+    };
+    list.retain(|e| *e != entry);
     if on {
-        list.push(email);
+        list.push(entry);
         list.sort();
     }
-    save_image_senders(&state, &list)?;
+    state.store.set_setting(images::SETTING, &serde_json::to_string(&list).map_err(text)?).map_err(text)?;
     Ok(list)
 }
 
@@ -309,8 +306,15 @@ async fn open_message(
     };
     extras::seen_again(&state, id);
     // 정화하지 않은 HTML은 화면으로 보내지 않는다.
-    let sender = message.summary.from.as_ref().map(|a| a.email.to_lowercase()).unwrap_or_default();
-    let allow = allow_remote_images || (!sender.is_empty() && image_senders(&state).contains(&sender));
+    let allow = allow_remote_images || {
+        let sender = message.summary.from.as_ref().map(|a| a.email.as_str()).unwrap_or_default();
+        let list = image_senders(&state);
+        // 도메인으로 묶은 것은 발신 확인에 실패한 메일에는 쓰지 않는다.
+        !list.is_empty() && {
+            let signals = state.store.mail_facts(id).ok().flatten().map(|f| f.signals).unwrap_or_default();
+            images::trusted(&list, sender, &signals)
+        }
+    };
     let safe = message.body_html.take().map(|raw| html::sanitize(&raw, allow));
     Ok(Some(MessageView {
         message,
@@ -532,6 +536,12 @@ async fn ai_test(state: State<'_, AppState>, provider: Provider) -> CmdResult<St
     agent::check(&state, provider).await
 }
 
+/// 이 서비스에서 고를 수 있는 모델 이름 (서비스에 물어 온다. 메일은 보내지 않는다).
+#[tauri::command]
+async fn ai_models(state: State<'_, AppState>, provider: Provider) -> CmdResult<Vec<String>> {
+    agent::models(&state, provider).await
+}
+
 /// 이 계정의 메일을 외부 AI(고른 서비스)로 보내도 되는지 정한다. 기본은 보내지 않는다.
 #[tauri::command]
 fn ai_set_account(state: State<'_, AppState>, account_id: AccountId, allowed: bool) -> CmdResult<()> {
@@ -552,6 +562,33 @@ fn ai_add_rule(state: State<'_, AppState>, pattern: String, kind: RuleKind) -> C
         return Err("메일 주소(a@b.c)나 도메인(@b.c)을 넣어 주세요.".into());
     }
     state.store.save_rule(pattern, kind, None, now_secs()).map_err(text)
+}
+
+/// "중요하게 볼 것"의 사람을 더한다. 주소(a@b.c) 또는 도메인(@b.c). 같은 보낸 곳의 허용·차단은 이것으로 바뀐다.
+#[tauri::command]
+fn ai_add_important(state: State<'_, AppState>, pattern: String) -> CmdResult<()> {
+    let pattern = images::normalize(&pattern).ok_or("메일 주소(a@b.c)나 도메인(@b.c)을 넣어 주세요.")?;
+    state.store.save_rule(&pattern, RuleKind::Category, Some(mail_core::model::Category::Important), now_secs()).map_err(text)
+}
+
+#[tauri::command]
+fn ai_important_words(state: State<'_, AppState>) -> Vec<String> {
+    agent::important_words(&state)
+}
+
+#[tauri::command]
+fn ai_set_important_words(state: State<'_, AppState>, words: Vec<String>) -> CmdResult<Vec<String>> {
+    agent::set_important_words(&state, words)
+}
+
+/// 중요한 사람·낱말을 이미 받아 둔 메일에 적용한다 (외부로 보내지 않는다). 새로 "중요"가 된 메일 수를 돌려준다.
+#[tauri::command]
+fn ai_apply_important(app: AppHandle, state: State<'_, AppState>) -> CmdResult<usize> {
+    let changed = agent::apply_important(&state)?;
+    if changed > 0 {
+        let _ = app.emit("mail-changed", MailEvent { account_id: 0, new_count: 0 });
+    }
+    Ok(changed)
 }
 
 #[tauri::command]
@@ -1247,6 +1284,9 @@ pub fn run() {
             remote::remote_set_secret,
             remote::remote_test,
             remote::set_zone,
+            connect::mcp_connect_status,
+            connect::mcp_connect_desktop,
+            connect::mcp_connect_code,
             mcp::mcp_status,
             mcp::mcp_set_enabled,
             mcp::mcp_requests,
@@ -1256,6 +1296,11 @@ pub fn run() {
             gmail::google_save_client,
             gmail::add_gmail_account,
             gmail::gmail_relogin,
+            ai_models,
+            ai_add_important,
+            ai_important_words,
+            ai_set_important_words,
+            ai_apply_important,
             list_image_senders,
             set_image_sender,
             extras::side_counts,

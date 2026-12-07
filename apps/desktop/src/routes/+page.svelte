@@ -16,6 +16,7 @@
   import Templates from '$lib/Templates.svelte';
   import { draftFor, type ComposeKind } from '$lib/compose';
   import { openComposeWindow, openMailWindow } from '$lib/popout';
+  import SummaryCard from '$lib/SummaryCard.svelte';
   import { api, CATEGORY_NAME, CATEGORY_TAG, folderName, onMailChanged, onMcp, onOutbox, onSyncState, type SearchFilters, type Account, type BulkAction, type Category, type Draft, type Folder, type ListQuery, type MessageSummary, type MessageView } from '$lib/api';
   import { dayName, dayStart, fullTime, listTime, localInput, today } from '$lib/format';
   import { getMode, modeFlip, subscribe } from '$lib/mode';
@@ -711,6 +712,24 @@
     void refresh();
   }
 
+  /** 마우스를 올려 요약 카드를 띄운 줄 */
+  let hovered = $state<{ mail: MessageSummary; anchor: DOMRect } | null>(null);
+  let hoverTimer: ReturnType<typeof setTimeout> | undefined;
+  /** 요약이 있는 줄에 마우스가 잠깐 머물면 카드를 띄운다. */
+  function hoverRow(e: MouseEvent, m: MessageSummary) {
+    clearTimeout(hoverTimer);
+    if (!m.classification?.summary) {
+      hovered = null;
+      return;
+    }
+    const row = e.currentTarget as HTMLElement;
+    hoverTimer = setTimeout(() => (hovered = { mail: m, anchor: row.getBoundingClientRect() }), hovered ? 80 : 450);
+  }
+  function leaveRow() {
+    clearTimeout(hoverTimer);
+    hovered = null;
+  }
+
   async function openMail(id: number, allowRemoteImages = false) {
     openId = id;
     opening = true;
@@ -1008,7 +1027,7 @@
         {/if}
       </div>
 
-      <div class="rows">
+      <div class="rows" onscroll={leaveRow}>
         {#if !loaded}
           <div class="empty-note">불러오는 중…</div>
         {:else if accounts.length === 0}
@@ -1035,7 +1054,9 @@
                 onclick={(e) => clickRow(e, m)}
                 onmousedown={(e) => e.shiftKey && e.preventDefault()}
                 onkeydown={(e) => e.key === 'Enter' && openMail(m.id)}
-                oncontextmenu={(e) => mailMenu(e, m)}
+                oncontextmenu={(e) => { leaveRow(); mailMenu(e, m); }}
+                onmouseenter={(e) => hoverRow(e, m)}
+                onmouseleave={leaveRow}
               >
                 <input type="checkbox" aria-label="이 메일 고르기" checked={chosen.includes(m.id)} onclick={(e) => e.stopPropagation()} onchange={(e) => toggleChosen(m.id, e.currentTarget.checked)} />
                 <div class="cell">
@@ -1045,7 +1066,11 @@
                     <span class="when">{listTime(m.date)}</span>
                   </div>
                   <div class="subj">{m.subject || '(제목 없음)'}</div>
-                  <div class="snip">{m.snippet}</div>
+                  {#if m.classification?.summary}
+                    <div class="snip sum"><span class="tag">요약</span>{m.classification.summary}</div>
+                  {:else}
+                    <div class="snip">{m.snippet}</div>
+                  {/if}
                   <div class="marks">
                     <span class="tag" title={byId.get(m.accountId)?.email}>{byId.get(m.accountId)?.label ?? ''}</span>
                     {#if wide}<span class="tag tag-c-blue" title={m.folderPath}>{folderName({ path: m.folderPath, role: m.folderRole } as Folder)}</span>{/if}
@@ -1206,6 +1231,8 @@
     }}
   />
 {/if}
+
+{#if hovered}<SummaryCard mail={hovered.mail} anchor={hovered.anchor} />{/if}
 
 {#if menu}
   <ContextMenu x={menu.x} y={menu.y} head={menu.head} items={menu.items} onclose={() => (menu = null)} />

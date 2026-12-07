@@ -7,7 +7,7 @@ use mail_agent::pipeline::{self, Policy};
 use mail_agent::cli;
 use mail_agent::provider::{self, AiError, Client, Provider, TokenUse};
 use mail_agent::rules::Context;
-use mail_core::model::{AccountId, AgentRule, Category, ClassSource, Classification, MailFacts, MessageId};
+use mail_core::model::{AccountId, AgentRule, Category, ClassSource, Classification, MailFacts, MessageId, RuleKind};
 use mail_core::platform::{CredentialStore, SecretKind};
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager};
@@ -209,6 +209,12 @@ pub fn may_ask(state: &AppState) -> Result<(), String> {
     Ok(())
 }
 
+/// 설정의 모델 고르기: 이 서비스에서 쓸 수 있는 모델 이름을 받아 온다.
+pub async fn models(state: &AppState, provider: Provider) -> Result<Vec<String>, String> {
+    let client = client_for(state, provider).ok_or_else(|| not_ready(provider))?;
+    client.models().await.map_err(|e| e.to_string())
+}
+
 /// 설정의 "연결 시험": 키와 모델이 맞는지 짧게 물어 본다.
 pub async fn check(state: &AppState, provider: Provider) -> Result<String, String> {
     let client = client_for(state, provider).ok_or_else(|| not_ready(provider))?;
@@ -324,6 +330,7 @@ struct Run {
     client: Option<Client>,
     rules: Vec<AgentRule>,
     own_addresses: Vec<String>,
+    important_words: Vec<String>,
     /// 외부 AI가 막혀(키 오류·제한·연결 끊김) 이번 묶음에서는 더 묻지 않는다
     ai_blocked: bool,
     may_quarantine: bool,
@@ -336,6 +343,7 @@ impl Run {
             client: client(state),
             rules: state.store.list_rules().map_err(|e| e.to_string())?,
             own_addresses: accounts.into_iter().map(|a| a.email.to_lowercase()).collect(),
+            important_words: important_words(state),
             ai_blocked: false,
             may_quarantine,
         })
@@ -345,7 +353,8 @@ impl Run {
     async fn one(&mut self, state: &AppState, mail: &MailFacts) -> Result<(Classification, bool, bool), String> {
         let store = &state.store;
         // 사용자가 직접 정한 분류는 건드리지 않는다(되돌린 메일이 다시 격리되는 일을 막는다).
-        let existing = store.get_message(mail.id).map_err(|e| e.to_string())?.and_then(|m| m.summary.classification);
+        let full = store.get_message(mail.id).map_err(|e| e.to_string())?;
+        let existing = full.as_ref().and_then(|m| m.summary.classification.clone());
         if let Some(existing) = existing.filter(|c| c.source == ClassSource::User) {
             return Ok((existing, false, false));
         }
@@ -353,8 +362,7 @@ impl Run {
         let ctx = Context {
             known_sender: !sender.is_empty()
                 && store.is_known_sender(mail.account_id, &sender, &mail.thread_key).map_err(|e| e.to_string())?,
-            own_address: self.own_addresses.contains(&sender),
-            rules: &self.rules,
+            ..self.local_context(&sender, full.as_ref())
         };
         // 외부로 보내도 되는가: 계정에서 켰고, 고른 서비스의 키가 있고, 이번 달 한도가 남았을 때만.
         let use_ai = !self.ai_blocked && self.client.is_some() && may_send(state, mail.account_id).is_ok();
@@ -393,6 +401,84 @@ impl Run {
         }
         Ok((decision.classification, quarantined, decision.usage.is_some()))
     }
+}
+
+impl Run {
+    /// 이 PC에 적어 둔 것만으로 아는 사실 (아는 상대인지는 따로 채운다).
+    fn local_context<'a>(&'a self, sender: &str, full: Option<&mail_core::model::MessageFull>) -> Context<'a> {
+        let important_person = |email: &str| {
+            self.rules.iter().any(|r| r.kind == RuleKind::Category && r.category == Some(Category::Important) && r.matches(email))
+        };
+        Context {
+            known_sender: false,
+            own_address: self.own_addresses.iter().any(|a| a == sender),
+            rules: &self.rules,
+            important_words: &self.important_words,
+            to_important: full.is_some_and(|m| m.to.iter().chain(&m.cc).any(|a| important_person(&a.email))),
+        }
+    }
+}
+
+/// 중요 낱말을 적어 두는 설정 칸 (JSON 목록).
+const IMPORTANT_WORDS: &str = "agent.important_words";
+/// 바뀐 중요 설정을 적용할 때 살펴보는 최근 메일 수.
+const REAPPLY_LIMIT: u32 = 2000;
+
+pub fn important_words(state: &AppState) -> Vec<String> {
+    state.store.setting(IMPORTANT_WORDS).ok().flatten().and_then(|json| serde_json::from_str(&json).ok()).unwrap_or_default()
+}
+
+/// 중요 낱말 목록을 저장한다. 빈 줄·겹치는 낱말은 뺀다.
+pub fn set_important_words(state: &AppState, words: Vec<String>) -> Result<Vec<String>, String> {
+    let mut list: Vec<String> = Vec::new();
+    for word in words {
+        let word = word.trim().to_string();
+        if word.chars().count() < 2 {
+            if word.is_empty() {
+                continue;
+            }
+            return Err("낱말은 두 글자 이상으로 넣어 주세요. 한 글자는 너무 많은 메일에 걸립니다.".into());
+        }
+        if !list.iter().any(|w| w.to_lowercase() == word.to_lowercase()) {
+            list.push(word);
+        }
+    }
+    state.store.set_setting(IMPORTANT_WORDS, &serde_json::to_string(&list).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
+    Ok(list)
+}
+
+/// 중요한 사람·중요 낱말을 이미 받아 둔 메일에 적용한다. 이 PC 안에서만 하며 외부 AI에 묻지 않는다.
+/// 직접 고친 분류와 스팸 딱지는 건드리지 않는다. 돌려주는 값은 새로 "중요"가 된 메일 수.
+pub fn apply_important(state: &AppState) -> Result<usize, String> {
+    let run = Run::new(state, false)?;
+    let store = &state.store;
+    let mut changed = 0;
+    for id in store.recent_mail(REAPPLY_LIMIT).map_err(|e| e.to_string())? {
+        let Some(mail) = store.mail_facts(id).map_err(|e| e.to_string())? else { continue };
+        let full = store.get_message(id).map_err(|e| e.to_string())?;
+        let existing = full.as_ref().and_then(|m| m.summary.classification.clone());
+        if existing.as_ref().is_some_and(|c| c.source == ClassSource::User || matches!(c.category, Category::Important | Category::Spam)) {
+            continue;
+        }
+        let sender = mail.from.as_ref().map(|a| a.email.to_lowercase()).unwrap_or_default();
+        let Some(reason) = mail_agent::rules::important_reason(&mail, &run.local_context(&sender, full.as_ref())) else { continue };
+        // AI가 붙여 둔 요약과 답장 필요 표시는 그대로 둔다.
+        let mut c = existing.unwrap_or(Classification {
+            category: Category::Important,
+            importance: 80,
+            spam_score: 0,
+            needs_reply: false,
+            summary: String::new(),
+            reason: String::new(),
+            source: ClassSource::Rule,
+        });
+        c.category = Category::Important;
+        c.importance = c.importance.max(80);
+        c.reason = reason;
+        store.save_classification(mail.account_id, &mail.msg_key, &c, now_secs()).map_err(|e| e.to_string())?;
+        changed += 1;
+    }
+    Ok(changed)
 }
 
 /// 새로 받은 메일을 분류하고 알린다. 동기화가 새 메일을 받을 때마다 불린다.

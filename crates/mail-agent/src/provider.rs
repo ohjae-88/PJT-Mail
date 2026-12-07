@@ -325,6 +325,42 @@ impl Client {
         }
     }
 
+    /// 이 키로 쓸 수 있는 모델 이름을 서비스에 물어 온다 (설정의 모델 고르기). 메일은 보내지 않는다.
+    /// 구독 방식은 물어볼 곳이 없어, 프로그램이 받는 것으로 문서에 나온 별칭만 돌려준다.
+    pub async fn models(&self) -> Result<Vec<String>, AiError> {
+        let request = match self.provider {
+            Provider::ClaudeCode => return Ok(["haiku", "sonnet", "opus"].map(String::from).to_vec()),
+            Provider::Codex => return Ok(Vec::new()),
+            Provider::Claude => self
+                .http
+                .get(format!("{}/v1/models?limit=1000", self.base_url))
+                .header("x-api-key", &self.api_key)
+                .header("anthropic-version", claude::API_VERSION),
+            _ => self.http.get(format!("{}/models", self.base_url)).bearer_auth(&self.api_key),
+        };
+        let response = request.send().await.map_err(|e| AiError::Network(e.without_url().to_string()))?;
+        let status = response.status().as_u16();
+        let text = response.text().await.map_err(|e| AiError::Network(e.without_url().to_string()))?;
+        let body: Value = serde_json::from_str(&text).unwrap_or(Value::Null);
+        if status != 200 {
+            return Err(error_of(status, &body));
+        }
+        let list = body.get("data").and_then(Value::as_array).ok_or(AiError::Invalid)?;
+        // 글로 답하는 모델만 남긴다 (그림·소리·임베딩 모델은 분류에 쓸 수 없다).
+        const NOT_CHAT: [&str; 12] =
+            ["embedding", "tts", "whisper", "dall-e", "image", "audio", "realtime", "moderation", "transcribe", "imagen", "veo", "video"];
+        let mut names: Vec<String> = list
+            .iter()
+            .filter_map(|m| m.get("id").and_then(Value::as_str))
+            // Gemini는 이름 앞에 "models/"를 붙여 준다.
+            .map(|id| id.strip_prefix("models/").unwrap_or(id).to_string())
+            .filter(|id| !id.is_empty() && id.len() <= 100 && !NOT_CHAT.iter().any(|w| id.contains(w)))
+            .collect();
+        names.sort();
+        names.dedup();
+        Ok(names)
+    }
+
     /// 키와 모델이 맞는지 짧게 물어 확인한다 (설정의 "연결 시험").
     pub async fn check(&self) -> Answer {
         let ask = Ask {
@@ -499,6 +535,27 @@ mod tests {
             assert_eq!(body.get("max_completion_tokens").is_some(), max_field.is_some());
             assert!(body.get("tools").is_none(), "모델에게 도구를 주지 않는다");
         }
+    }
+
+    #[tokio::test]
+    async fn the_model_list_comes_from_the_service_and_keeps_only_chat_models() {
+        let reply = json!({ "data": [{ "id": "models/zeta-2" }, { "id": "alpha-1" }, { "id": "text-embedding-9" }, { "id": "alpha-1" }, { "name": "no id" }] });
+        let (url, seen) = fake_server(vec![(200, reply)]).await;
+        let client = Client::new(Provider::Gemini, "gk".into(), None, Some(url));
+        assert_eq!(client.models().await.unwrap(), ["alpha-1", "zeta-2"]);
+        let request = seen.lock().unwrap()[0].to_lowercase();
+        assert!(request.starts_with("get /models ") && request.contains("authorization: bearer gk"));
+
+        let (url, seen) = fake_server(vec![(200, json!({ "data": [{ "id": "claude-x" }] }))]).await;
+        let claude = Client::new(Provider::Claude, "ck".into(), None, Some(url));
+        assert_eq!(claude.models().await.unwrap(), ["claude-x"]);
+        let request = seen.lock().unwrap()[0].to_lowercase();
+        assert!(request.starts_with("get /v1/models?limit=1000 ") && request.contains("x-api-key: ck"));
+
+        let (url, _) = fake_server(vec![(401, json!({ "error": { "message": "bad key" } }))]).await;
+        assert_eq!(Client::new(Provider::Grok, "k".into(), None, Some(url)).models().await, Err(AiError::Auth));
+        // 구독 방식은 서비스에 묻지 않는다.
+        assert_eq!(Client::new(Provider::ClaudeCode, String::new(), None, None).models().await.unwrap().len(), 3);
     }
 
     #[tokio::test]
