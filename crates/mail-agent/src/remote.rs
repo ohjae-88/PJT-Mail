@@ -76,7 +76,7 @@ fn cut(text: &str, max: usize) -> String {
     }
 }
 
-fn size_text(bytes: u64) -> String {
+pub fn size_text(bytes: u64) -> String {
     match bytes {
         0..=1023 => format!("{bytes}B"),
         1024..=1_048_575 => format!("{}KB", bytes.div_ceil(1024)),

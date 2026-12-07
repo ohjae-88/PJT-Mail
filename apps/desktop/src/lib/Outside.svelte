@@ -2,7 +2,7 @@
   // 설정의 바깥 서비스 연결: 원격 알림(Slack·Telegram), Google 로그인(Gmail), 채팅 AI 연결(MCP).
   // 주소·토큰·보안 비밀은 넣는 칸만 있고 다시 보여 주지 않는다(Keychain에만 둔다).
   import { onMount } from 'svelte';
-  import { api, type Account, type GoogleClient, type McpConnect, type McpStatus, type RemoteChannel, type RemoteParts, type RemoteStatus } from './api';
+  import { api, type Account, type GoogleClient, type McpConnect, type McpStatus, type RemoteChannel, type RemoteParts, type RemoteStatus, type SlackChatStatus } from './api';
   import { SECURE_STORE } from './os';
 
   let { accounts, onchange }: { accounts: Account[]; onchange: () => void } = $props();
@@ -11,6 +11,7 @@
   let google = $state<GoogleClient | null>(null);
   let mcp = $state<McpStatus | null>(null);
   let connect = $state<McpConnect | null>(null);
+  let chat = $state<SlackChatStatus | null>(null);
   let error = $state('');
   let notice = $state('');
   let busy = $state(false);
@@ -18,11 +19,13 @@
   /** 넣는 중인 값 (저장하면 비운다) */
   let slackUrl = $state('');
   let telegramToken = $state('');
+  let chatBot = $state('');
+  let chatApp = $state('');
   let clientId = $state('');
   let clientSecret = $state('');
 
   async function load() {
-    [remote, google, mcp, connect] = await Promise.all([api.remoteStatus(), api.googleClient(), api.mcpStatus(), api.mcpConnectStatus()]);
+    [remote, google, mcp, connect, chat] = await Promise.all([api.remoteStatus(), api.googleClient(), api.mcpStatus(), api.mcpConnectStatus(), api.slackChatStatus()]);
     clientId = google.clientId;
   }
 
@@ -89,6 +92,30 @@
       else telegramToken = '';
       return value ? '넣어 두었습니다. "시험 보내기"로 확인해 보세요.' : '지웠습니다.';
     });
+
+  /** Slack 채팅으로 메일 찾기: 바꾸는 대로 저장한다 */
+  function saveChat(change: Partial<SlackChatStatus>) {
+    if (!chat) return;
+    const { botSet: _b, appSet: _a, link: _l, connected: _c, ...settings } = { ...chat, ...change };
+    void run(() => api.slackChatSave(settings));
+  }
+
+  const saveChatToken = (which: 'bot' | 'app', value: string) =>
+    run(async () => {
+      await api.slackChatSetSecret(which, value);
+      if (which === 'bot') chatBot = '';
+      else chatApp = '';
+      return value ? '넣어 두었습니다.' : '지웠습니다.';
+    });
+
+  /** 연결은 조금 뒤에 맺어지므로 상태 글만 다시 읽는다 */
+  async function refreshChat() {
+    try {
+      chat = await api.slackChatStatus();
+    } catch (e) {
+      error = String(e);
+    }
+  }
 
   const saveGoogle = () =>
     run(async () => {
@@ -191,6 +218,85 @@
       <span class="muted">부터</span>
       <input class="input os-time" type="time" aria-label="끝" value={remote.quietTo} disabled={!remote.quiet} onchange={(e) => saveRemote({ quietTo: e.currentTarget.value })} />
       <span class="muted">까지</span>
+    </div>
+  </div>
+{/if}
+
+{#if chat}
+  <div class="sec-name">Slack에서 메일 찾기</div>
+  <div class="panel">
+    <b class="head">Slack 채팅으로 메일을 찾아 읽기</b>
+    <p class="muted note">
+      Slack에서 이 봇에게 1:1 메시지로 "어제 온 견적서 메일 찾아줘"처럼 말하면 찾은 메일의 <b>날짜 · 보낸 사람 · 제목 · AI 요약</b>을 답하고,
+      "2번 읽어줘"라고 하면 그 메일의 본문 앞부분(1,500자까지)과 첨부 파일 이름을 답합니다.
+      찾기와 읽기만 하며 메일을 지우거나 옮기거나 보내지 않고, 읽음으로 바꾸지도 않습니다. 이 PC에서 PJT Email이 켜져 있는 동안만 답합니다.
+    </p>
+
+    <label class="row">
+      <input type="checkbox" checked={chat.enabled} disabled={busy} onchange={(e) => saveChat({ enabled: e.currentTarget.checked })} />
+      <span><b>Slack 채팅으로 메일 찾기 켜기</b></span>
+    </label>
+    <div class="line os-in">
+      <span class="badge sm" class:ok={chat.connected}>{chat.link}</span>
+      <button class="btn btn-text btn-sm" onclick={refreshChat}>상태 다시 보기</button>
+    </div>
+
+    <details class="os-manual">
+      <summary>처음 한 번: Slack 앱 만드는 순서</summary>
+      <ol class="os-steps os-row">
+        <li>api.slack.com/apps 에서 "Create New App → From scratch"로 앱을 만들고 내 워크스페이스를 고릅니다.</li>
+        <li>"Socket Mode"를 켭니다. 이때 만드는 앱 수준 토큰(권한 <b>connections:write</b>, xapp- 로 시작)을 아래 "앱 수준 토큰"에 넣습니다.</li>
+        <li>"OAuth &amp; Permissions"의 Bot Token Scopes에 <b>chat:write</b> 와 <b>im:history</b> 를 더합니다.</li>
+        <li>"Event Subscriptions"를 켜고 "Subscribe to bot events"에 <b>message.im</b> 을 더합니다.</li>
+        <li>"App Home"에서 Messages Tab을 켜고 "Allow users to send… messages"에 표시합니다.</li>
+        <li>"Install App"으로 워크스페이스에 설치하고, 나온 Bot User OAuth Token(xoxb- 로 시작)을 아래 "봇 토큰"에 넣습니다.</li>
+        <li>Slack에서 내 프로필 → ⋯ → "멤버 ID 복사"로 얻은 값을 아래 "내 Slack 멤버 ID"에 넣습니다.</li>
+      </ol>
+    </details>
+
+    <div class="os-sub">토큰 <span class="muted inline">{SECURE_STORE}에만 두고 다시 보여 주지 않습니다</span></div>
+    <div class="line">
+      <input class="input os-grow" type="password" autocomplete="off" placeholder="봇 토큰 (xoxb-…)" aria-label="Slack 봇 토큰" bind:value={chatBot} />
+      <button class="btn btn-sm" disabled={busy || !chatBot.trim()} onclick={() => saveChatToken('bot', chatBot)}>봇 토큰 넣기</button>
+      <span class="muted">{chat.botSet ? '넣어 두었습니다' : '없습니다'}</span>
+      {#if chat.botSet}<button class="btn btn-text btn-sm" disabled={busy} onclick={() => saveChatToken('bot', '')}>지우기</button>{/if}
+    </div>
+    <div class="line os-row">
+      <input class="input os-grow" type="password" autocomplete="off" placeholder="앱 수준 토큰 (xapp-…)" aria-label="Slack 앱 수준 토큰" bind:value={chatApp} />
+      <button class="btn btn-sm" disabled={busy || !chatApp.trim()} onclick={() => saveChatToken('app', chatApp)}>앱 토큰 넣기</button>
+      <span class="muted">{chat.appSet ? '넣어 두었습니다' : '없습니다'}</span>
+      {#if chat.appSet}<button class="btn btn-text btn-sm" disabled={busy} onclick={() => saveChatToken('app', '')}>지우기</button>{/if}
+    </div>
+    {#if chat.botSet && chat.appSet}
+      <div class="line os-row">
+        <button class="btn btn-sm" disabled={busy} onclick={() => run(() => api.slackChatTest())}>토큰 확인하기</button>
+      </div>
+    {/if}
+
+    <div class="os-sub">답할 사람</div>
+    <div class="line">
+      <input class="input os-chat" placeholder="내 Slack 멤버 ID (U…)" aria-label="내 Slack 멤버 ID" value={chat.userId} disabled={busy} onchange={(e) => saveChat({ userId: e.currentTarget.value })} />
+      <span class="muted os-hint">이 사람이 보낸 1:1 메시지에만 답합니다. 비워 두면 메일에 대해서는 아무에게도 답하지 않고, 말을 건 사람에게 그 사람의 멤버 ID만 알려 줍니다.</span>
+    </div>
+
+    <div class="os-sub">찾을 계정</div>
+    {#if accounts.length === 0}
+      <div class="muted">계정이 없습니다.</div>
+    {:else}
+      <div class="line">
+        {#each accounts as a (a.id)}
+          <label class="os-check"><input type="checkbox" checked={chat.accounts.includes(a.id)} disabled={busy} onchange={(e) => saveChat({ accounts: e.currentTarget.checked ? [...chat!.accounts, a.id] : chat!.accounts.filter((x) => x !== a.id) })} /> {a.label}</label>
+        {/each}
+      </div>
+    {/if}
+
+    <div class="os-sub">답에 담을 것</div>
+    <div class="line">
+      <label class="os-check"><input type="checkbox" checked={chat.body} disabled={busy} onchange={(e) => saveChat({ body: e.currentTarget.checked })} /> "N번 읽어줘"에 본문 앞부분과 첨부 파일 이름 답하기</label>
+    </div>
+    <div class="band warn os-row">
+      답으로 보낸 메일 내용(제목·보낸 사람·요약, 읽기를 켜면 본문 앞부분)은 Slack 서버로 나가 그 대화에 남습니다. 첨부 파일 자체는 보내지 않습니다.
+      요청 문장을 검색 조건으로 바꿀 때 AI 설정이 켜져 있으면 <b>요청 문장과 오늘 날짜만</b> 고른 AI 서비스로 보내고, 꺼져 있으면 낱말로 찾습니다.
     </div>
   </div>
 {/if}

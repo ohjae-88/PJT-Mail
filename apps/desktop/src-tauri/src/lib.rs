@@ -13,6 +13,7 @@ mod locked;
 mod mcp;
 mod organize;
 mod remote;
+mod slack_chat;
 #[cfg(windows)]
 mod update;
 
@@ -1110,6 +1111,8 @@ fn setup(app: &tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     app.manage(AppState { store, credentials, tokens, engine, cache_dir, drafts: Default::default(), locked: Default::default(), ai_error: Default::default() });
     // 보낼 편지함(예약 발송·발송 취소)과 다시 볼 메일을 살피는 시계.
     tauri::async_runtime::spawn(extras::run_clock(app.handle().clone()));
+    // Slack 채팅으로 메일 찾기 (켜 두었을 때만 Slack에 연결한다).
+    tauri::async_runtime::spawn(slack_chat::run(app.handle().clone()));
     // GitHub 릴리스에 새 판이 나오면 받아 설치하고 다시 켠다 (설치 파일로 깐 Windows 앱만).
     #[cfg(windows)]
     tauri::async_runtime::spawn(update::run(app.handle().clone()));
@@ -1279,6 +1282,10 @@ pub fn run() {
             restore_message,
             extras::snooze,
             extras::unsnooze,
+            slack_chat::slack_chat_status,
+            slack_chat::slack_chat_save,
+            slack_chat::slack_chat_set_secret,
+            slack_chat::slack_chat_test,
             remote::remote_status,
             remote::remote_save,
             remote::remote_set_secret,

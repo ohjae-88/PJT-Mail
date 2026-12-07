@@ -56,6 +56,24 @@ export interface RemoteParts {
 export interface RemoteStatus extends RemoteSettings { slackSet: boolean; telegramSet: boolean }
 export type RemoteChannel = 'slack' | 'telegram';
 
+/** Slack 채팅으로 메일 찾기 */
+export interface SlackChatSettings {
+  enabled: boolean;
+  /** 답해도 되는 사람의 Slack 멤버 ID (U…) */
+  userId: string;
+  /** 찾고 읽어도 되는 계정 */
+  accounts: number[];
+  /** "N번 읽어줘"에 본문을 답한다 */
+  body: boolean;
+}
+export interface SlackChatStatus extends SlackChatSettings {
+  botSet: boolean;
+  appSet: boolean;
+  /** 지금 연결 상태를 적은 글 */
+  link: string;
+  connected: boolean;
+}
+
 export interface GoogleClient { clientId: string; secretSet: boolean }
 
 export interface McpStatus {
@@ -472,6 +490,10 @@ export const api = {
   mcpConnectStatus: () => invoke<McpConnect>('mcp_connect_status'),
   mcpConnectDesktop: (on: boolean) => invoke<string>('mcp_connect_desktop', { on }),
   mcpConnectCode: (on: boolean) => invoke<string>('mcp_connect_code', { on }),
+  slackChatStatus: () => invoke<SlackChatStatus>('slack_chat_status'),
+  slackChatSave: (settings: SlackChatSettings) => invoke<void>('slack_chat_save', { settings }),
+  slackChatSetSecret: (which: 'bot' | 'app', value: string) => invoke<void>('slack_chat_set_secret', { which, value }),
+  slackChatTest: () => invoke<string>('slack_chat_test'),
   remoteStatus: () => invoke<RemoteStatus>('remote_status'),
   remoteSave: (settings: RemoteSettings) => invoke<void>('remote_save', { settings }),
   /** 웹훅 주소·봇 토큰을 Keychain에 넣는다. 빈 값이면 지운다 */

@@ -17,7 +17,7 @@ use std::io::{BufRead, Write};
 use mail_core::store::Store;
 use serde_json::{json, Value};
 
-pub use tools::{KEY_ENABLED, KEY_ZONE};
+pub use tools::{plain_from_html, KEY_ENABLED, KEY_ZONE};
 
 /// 이 서버가 아는 MCP 규격 날짜. 맨 뒤가 가장 새것.
 const VERSIONS: [&str; 3] = ["2024-11-05", "2025-03-26", "2025-06-18"];

@@ -319,7 +319,7 @@ fn read_mail(store: &Store, args: &Value) -> Outcome {
 }
 
 /// HTML에서 읽을 글만 남긴다(스크립트·모양 지정은 통째로 버린다). 보여 주기용이 아니라 내용 파악용이다.
-fn plain_from_html(html: &str) -> String {
+pub fn plain_from_html(html: &str) -> String {
     let lower = html.to_ascii_lowercase();
     let mut out = String::new();
     let mut i = 0;

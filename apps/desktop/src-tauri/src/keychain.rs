@@ -43,6 +43,9 @@ fn shared_slot(kind: SecretKind) -> Option<AccountId> {
         SecretKind::AiApiKey(p) => Some(ai_key_slot(p)),
         SecretKind::RemoteNotify("slack") => Some(-10),
         SecretKind::RemoteNotify("telegram") => Some(-11),
+        // Slack 채팅으로 메일 찾기: 봇 토큰과 앱 수준 토큰
+        SecretKind::RemoteNotify("slack-bot") => Some(-12),
+        SecretKind::RemoteNotify("slack-app") => Some(-13),
         SecretKind::RemoteNotify(_) => Some(-19),
         SecretKind::OAuthClientSecret => Some(-20),
         SecretKind::MailPassword(_) | SecretKind::VaultKey(_) => None,
@@ -296,7 +299,13 @@ mod tests {
         assert_eq!(ai_key_slot("claude"), 0, "전에 넣어 둔 Claude 키를 그대로 읽는다");
         assert!(slots.iter().all(|s| *s <= 0), "계정 번호(1부터)와 겹치지 않는다");
         // 원격 알림·Google 로그인 값도 AI 키와 겹치지 않는 자리에 둔다.
-        for kind in [SecretKind::RemoteNotify("slack"), SecretKind::RemoteNotify("telegram"), SecretKind::OAuthClientSecret] {
+        for kind in [
+            SecretKind::RemoteNotify("slack"),
+            SecretKind::RemoteNotify("telegram"),
+            SecretKind::RemoteNotify("slack-bot"),
+            SecretKind::RemoteNotify("slack-app"),
+            SecretKind::OAuthClientSecret,
+        ] {
             let slot = shared_slot(kind).unwrap();
             assert!(slot < 0 && !slots.contains(&slot));
         }
