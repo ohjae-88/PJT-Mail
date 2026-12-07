@@ -331,6 +331,8 @@ struct Run {
     rules: Vec<AgentRule>,
     own_addresses: Vec<String>,
     important_words: Vec<String>,
+    /// 사용자가 적어 둔 분류 기준 (AI에 물을 때 지시문에 붙인다)
+    guidance: String,
     /// 외부 AI가 막혀(키 오류·제한·연결 끊김) 이번 묶음에서는 더 묻지 않는다
     ai_blocked: bool,
     may_quarantine: bool,
@@ -344,6 +346,7 @@ impl Run {
             rules: state.store.list_rules().map_err(|e| e.to_string())?,
             own_addresses: accounts.into_iter().map(|a| a.email.to_lowercase()).collect(),
             important_words: important_words(state),
+            guidance: guidance(state),
             ai_blocked: false,
             may_quarantine,
         })
@@ -368,7 +371,8 @@ impl Run {
         let use_ai = !self.ai_blocked && self.client.is_some() && may_send(state, mail.account_id).is_ok();
         let policy = Policy { use_ai, may_quarantine: self.may_quarantine };
 
-        let decision = pipeline::decide(mail, &ctx, policy, self.client.as_ref()).await;
+        let ai = self.client.as_ref().map(|client| mail_agent::classify::Guided { client, guidance: &self.guidance });
+        let decision = pipeline::decide(mail, &ctx, policy, ai.as_ref()).await;
         if let (Some(usage), Some(client)) = (decision.usage, &self.client) {
             record_usage(state, client.provider(), usage);
         }
@@ -417,6 +421,51 @@ impl Run {
             to_important: full.is_some_and(|m| m.to.iter().chain(&m.cc).any(|a| important_person(&a.email))),
         }
     }
+}
+
+/// 사용자가 AI에게 전하는 분류 기준을 적어 두는 설정 칸 (글).
+const GUIDANCE: &str = "agent.guidance";
+/// 법원·소송 메일이 "청구"로 잘못 분류되어 있던 것을 한 번 바로잡았다는 표시.
+const FIXED_LEGAL: &str = "agent.fixed.legal_bill";
+
+pub fn guidance(state: &AppState) -> String {
+    state.store.setting(GUIDANCE).ok().flatten().unwrap_or_default()
+}
+
+/// 분류 기준을 저장한다. 새로 AI에 묻는 메일부터 적용된다.
+pub fn set_guidance(state: &AppState, text: &str) -> Result<String, String> {
+    let text = text.trim();
+    let limit = mail_agent::classify::GUIDANCE_CHARS;
+    if text.chars().count() > limit {
+        return Err(format!("분류 기준은 {limit}자까지 적을 수 있습니다."));
+    }
+    state.store.set_setting(GUIDANCE, text).map_err(|e| e.to_string())?;
+    Ok(text.to_string())
+}
+
+/// 제목이 법원·소송 문서인데 규칙이나 AI가 "청구"로 붙여 둔 메일을 "중요"로 고친다. 앱을 켤 때 한 번만 한다.
+/// 이 PC 안에서만 하며, 사용자가 직접 정한 분류는 건드리지 않는다.
+pub fn fix_legal_bills(state: &AppState) -> Result<usize, String> {
+    let store = &state.store;
+    if store.setting(FIXED_LEGAL).ok().flatten().is_some() {
+        return Ok(0);
+    }
+    let mut changed = 0;
+    for id in store.recent_mail(REAPPLY_LIMIT).map_err(|e| e.to_string())? {
+        let Some(mail) = store.mail_facts(id).map_err(|e| e.to_string())? else { continue };
+        if !mail_agent::rules::legal(&mail.subject.to_lowercase()) {
+            continue;
+        }
+        let existing = store.get_message(id).map_err(|e| e.to_string())?.and_then(|m| m.summary.classification);
+        let Some(mut c) = existing.filter(|c| c.source != ClassSource::User && c.category == Category::Bill) else { continue };
+        c.category = Category::Important;
+        c.importance = c.importance.max(70);
+        c.reason = "법원·소송 관련 메일".into();
+        store.save_classification(mail.account_id, &mail.msg_key, &c, now_secs()).map_err(|e| e.to_string())?;
+        changed += 1;
+    }
+    store.set_setting(FIXED_LEGAL, "1").map_err(|e| e.to_string())?;
+    Ok(changed)
 }
 
 /// 중요 낱말을 적어 두는 설정 칸 (JSON 목록).

@@ -582,6 +582,17 @@ fn ai_set_important_words(state: State<'_, AppState>, words: Vec<String>) -> Cmd
     agent::set_important_words(&state, words)
 }
 
+#[tauri::command]
+fn ai_guidance(state: State<'_, AppState>) -> String {
+    agent::guidance(&state)
+}
+
+/// 사용자가 AI에게 전하는 분류 기준을 저장한다.
+#[tauri::command]
+fn ai_set_guidance(state: State<'_, AppState>, text: String) -> CmdResult<String> {
+    agent::set_guidance(&state, &text)
+}
+
 /// 중요한 사람·낱말을 이미 받아 둔 메일에 적용한다 (외부로 보내지 않는다). 새로 "중요"가 된 메일 수를 돌려준다.
 #[tauri::command]
 fn ai_apply_important(app: AppHandle, state: State<'_, AppState>) -> CmdResult<usize> {
@@ -1111,6 +1122,10 @@ fn setup(app: &tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     app.manage(AppState { store, credentials, tokens, engine, cache_dir, drafts: Default::default(), locked: Default::default(), ai_error: Default::default() });
     // 보낼 편지함(예약 발송·발송 취소)과 다시 볼 메일을 살피는 시계.
     tauri::async_runtime::spawn(extras::run_clock(app.handle().clone()));
+    // 법원·소송 메일이 "청구"로 붙어 있던 것을 한 번 바로잡는다 (이 PC 안에서만).
+    if let Some(state) = app.try_state::<AppState>() {
+        let _ = agent::fix_legal_bills(&state);
+    }
     // Slack 채팅으로 메일 찾기 (켜 두었을 때만 Slack에 연결한다).
     tauri::async_runtime::spawn(slack_chat::run(app.handle().clone()));
     // GitHub 릴리스에 새 판이 나오면 받아 설치하고 다시 켠다 (설치 파일로 깐 Windows 앱만).
@@ -1308,6 +1323,8 @@ pub fn run() {
             ai_important_words,
             ai_set_important_words,
             ai_apply_important,
+            ai_guidance,
+            ai_set_guidance,
             list_image_senders,
             set_image_sender,
             extras::side_counts,

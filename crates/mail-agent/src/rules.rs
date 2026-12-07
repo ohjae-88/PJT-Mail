@@ -56,10 +56,32 @@ fn important_word<'a>(mail: &MailFacts, words: &'a [String]) -> Option<&'a str> 
     words.iter().map(|w| w.trim()).find(|w| !w.is_empty() && text.contains(&w.to_lowercase()))
 }
 
-const BILL_WORDS: [&str; 13] = [
-    "청구", "결제", "납부", "고지서", "명세서", "세금계산서", "영수증", "요금", "invoice", "receipt", "payment", "billing",
-    "statement",
+const BILL_WORDS: [&str; 15] = [
+    "청구", "결제", "납부", "고지서", "명세서", "계산서", "영수증", "요금", "지출결의", "지출 결의", "invoice", "receipt", "payment",
+    "billing", "statement",
 ];
+/// 소송·법원 문서에서 쓰는 말. "청구취지"의 "청구"는 돈을 내라는 청구서가 아니다.
+const LEGAL_WORDS: [&str; 12] =
+    ["청구취지", "청구원인", "청구이의", "청구기각", "청구인낙", "심판청구", "전자소송", "준비서면", "변론기일", "법원", "지법", "고법"];
+
+/// 제목이 소송·법원 문서를 가리키는가 (법률 용어, 법원 이름, "2026가합7651" 같은 사건 번호).
+pub fn legal(subject: &str) -> bool {
+    LEGAL_WORDS.iter().any(|w| subject.contains(w)) || case_number(subject)
+}
+
+/// 사건 번호: 연도 네 자리 + 한글 한~세 글자 + 숫자 (2026가합7651, 2025나12345, 2024카기100).
+fn case_number(subject: &str) -> bool {
+    let c: Vec<char> = subject.chars().collect();
+    let hangul = |ch: char| ('가'..='힣').contains(&ch);
+    (0..c.len().saturating_sub(5)).any(|i| {
+        let year = c[i..i + 4].iter().all(char::is_ascii_digit) && matches!((c[i], c[i + 1]), ('1', '9') | ('2', '0'));
+        if !year || (i > 0 && c[i - 1].is_ascii_digit()) {
+            return false;
+        }
+        let letters = c[i + 4..].iter().take_while(|ch| hangul(**ch)).count();
+        (1..=3).contains(&letters) && c.get(i + 4 + letters).is_some_and(char::is_ascii_digit)
+    })
+}
 const AD_MARKS: [&str; 5] = ["(광고)", "[광고]", "（광고）", "(ad)", "[ad]"];
 const ROBOT_SENDERS: [&str; 9] =
     ["noreply", "no-reply", "no_reply", "donotreply", "do-not-reply", "notification", "notify", "alert", "mailer-daemon"];
@@ -136,11 +158,18 @@ pub fn judge(mail: &MailFacts, ctx: &Context<'_>) -> Verdict {
     }
 
     let robot = ROBOT_SENDERS.iter().any(|w| sender.split('@').next().unwrap_or_default().contains(w));
-    let bill = BILL_WORDS.iter().any(|w| subject.contains(w));
+    let legal = legal(&subject);
+    let bill = !legal && BILL_WORDS.iter().any(|w| subject.contains(w));
     // 발신 인증에 실패한 메일은 규칙만으로 단정하지 않는다(청구서를 흉내 낸 사기일 수 있다).
     let sure = !auth_failed;
     if ad {
         done(Category::Newsletter, 10, spam_score, "제목에 광고 표시가 있음", never_spam, sure)
+    } else if legal && auth_failed {
+        // 법원을 내세운 사기가 흔하다. 인증에 실패했으면 중요로 올리지 않고 AI가 있으면 다시 보게 한다.
+        done(Category::Normal, 30, spam_score, "법원·소송 문서처럼 보이지만 발신 인증에 실패함", never_spam, false)
+    } else if legal {
+        // 청구서가 아니다. 챙겨야 하는 메일로 두고, AI를 쓸 수 있으면 요약을 더한다.
+        done(Category::Important, 70, spam_score, "법원·소송 관련 메일", never_spam, false)
     } else if bill {
         done(Category::Bill, 60, spam_score, "제목에 청구·결제 관련 낱말이 있음", never_spam, sure)
     } else if s.list {
@@ -238,6 +267,15 @@ pub(crate) mod tests {
         let ad = judge_one("x@shop.example", "(광고) 겨울 특가", Signals { dmarc: Some(true), ..Default::default() });
         assert_eq!((ad.classification.category, ad.classification.spam_score), (Category::Newsletter, 40));
 
+        // 소송 문서의 "청구취지"는 청구서가 아니다.
+        let court = judge_one("noreply@court.example", "서울중앙지법 2026가합7651에 대한 답변서(청구취지/원인)(문건) 접수되었습니다.", Signals::default());
+        assert_eq!(court.classification.category, Category::Important);
+        assert!(!court.confident, "AI를 쓸 수 있으면 요약을 더한다");
+        let fake_court = judge_one("noreply@court.example", "법원 등기 미수령 안내 결제 필요", FAILED);
+        assert_eq!(fake_court.classification.category, Category::Normal);
+        assert!(legal("2025나12345 판결 선고") && legal("청구원인 변경 신청") && !legal("2026년 12월 요금 청구서") && !legal("주문 20261207001 결제 완료"));
+        let tax = judge_one("tax@saesol.example", "전자계산서 발행 안내", Signals::default());
+        assert_eq!(tax.classification.category, Category::Bill);
         let bill = judge_one("bill@saesol.example", "12월 통신요금 청구서", Signals::default());
         assert_eq!(bill.classification.category, Category::Bill);
         assert!(bill.confident);

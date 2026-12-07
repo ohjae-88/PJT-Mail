@@ -1,5 +1,6 @@
 <script lang="ts">
   // 중요하게 볼 것: 사람(주소·도메인)과 내용(낱말). 둘 중 하나만 맞아도 "중요" 딱지가 붙는다.
+  import { onMount } from 'svelte';
   import { api, type AgentRule } from './api';
 
   let { rules, words, onrun, onwords }: {
@@ -14,6 +15,24 @@
   let personInput = $state('');
   let wordInput = $state('');
   let applying = $state(false);
+  /** AI에게 전하는 분류 기준 (저장해 둔 글과 고치는 중인 글) */
+  let savedGuide = $state('');
+  let guide = $state('');
+  const GUIDE_MAX = 1000;
+
+  onMount(async () => {
+    try {
+      savedGuide = guide = await api.aiGuidance();
+    } catch {
+      // 읽지 못하면 빈 칸으로 둔다
+    }
+  });
+
+  function saveGuide() {
+    void onrun(async () => {
+      savedGuide = guide = await api.aiSetGuidance(guide);
+    }, '분류 기준을 저장했습니다. 새로 AI에 묻는 메일부터 적용됩니다.');
+  }
 
   const people = $derived(rules.filter((r) => r.kind === 'category' && r.category === 'important'));
 
@@ -94,7 +113,27 @@
   </div>
 </div>
 
+<div class="panel">
+  <b class="head">AI에게 전할 분류 기준</b>
+  <p class="muted note">
+    AI가 메일을 분류할 때 지킬 요청·주의 사항을 평소 말로 적어 둡니다. 예: "법원·소송 관련 메일은 청구가 아니라 중요로 분류한다", "○○건설에서 온 견적 메일은 청구로 본다".
+    이 글은 AI에 묻는 메일마다 함께 고른 AI 서비스로 나갑니다. 비밀번호나 개인 정보는 적지 마세요.
+  </p>
+  <div class="field">
+    <label for="imp-guide">분류 기준 <span class="muted">({guide.length}/{GUIDE_MAX})</span></label>
+    <textarea id="imp-guide" class="input guide" rows="5" maxlength={GUIDE_MAX} placeholder="한 줄에 하나씩 적으면 읽기 쉽습니다." bind:value={guide}></textarea>
+    <span class="help">
+      AI에 묻는 메일에만 적용됩니다. 차단·허용 목록, 위의 "중요하게 볼 것", 제목만으로 분명한 광고·청구서·자동 알림은 이 컴퓨터의 규칙이 먼저 정하고 AI에 묻지 않습니다.
+      이미 분류된 메일은 바뀌지 않습니다.
+    </span>
+  </div>
+  <div class="line">
+    <button class="btn" disabled={guide.trim() === savedGuide} onclick={saveGuide}>기준 저장</button>
+  </div>
+</div>
+
 <style>
+  .guide { width: 100%; height: auto; padding: 8px 10px; line-height: 1.6; resize: vertical; font: inherit; }
   .panel { max-width: 720px; margin-bottom: 12px; }
   .head { display: block; margin-bottom: 4px; }
   .note { margin: 0 0 12px; font-size: var(--fs-sm); line-height: 1.6; }

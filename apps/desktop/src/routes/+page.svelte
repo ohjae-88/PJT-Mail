@@ -106,6 +106,8 @@
   let relogging = $state(false);
   /** "다시 볼 메일"(미뤄 둔 메일)을 보는 중 */
   let snoozedView = $state(false);
+  /** 모아 보기 "청구·결재": 모든 계정에서 "청구"로 분류된 메일 */
+  let billView = $state(false);
   /** 다시 볼 시각을 직접 정하는 중인 메일과 고른 시각 */
   let snoozing = $state<number[] | null>(null);
   let snoozeWhen = $state('');
@@ -159,6 +161,12 @@
   function showSnoozed() {
     pick(null);
     snoozedView = true;
+    void refresh();
+  }
+
+  function showBills() {
+    pick(null);
+    billView = true;
     void refresh();
   }
 
@@ -351,6 +359,7 @@
   function showPerson(kind: 'sender' | 'party', email: string, name: string) {
     view = 'mail';
     snoozedView = false;
+    billView = false;
     smart = null;
     person = { kind, email, name };
     search = '';
@@ -590,11 +599,12 @@
     pickedAccount ? pickedAccount.unread : accounts.reduce((sum, a) => sum + a.unread, 0),
   );
   /** 전체 검색 중이거나 한 사람의 메일을 모아 보는 중 (폴더를 가리지 않는다) */
-  const wide = $derived(person !== null || snoozedView || smart !== null || search.trim() !== '');
+  const wide = $derived(person !== null || snoozedView || billView || smart !== null || search.trim() !== '');
   const title = $derived(
     person ? (person.kind === 'sender' ? `${person.name}의 메일` : `${person.name}와(과) 주고받은 메일`)
     : snoozedView ? '다시 볼 메일'
     : search.trim() || smart ? '전체 검색'
+    : billView ? '청구·결재'
     : folder && pickedAccount ? `${pickedAccount.label} ${folderName(folder)}` : pickedAccount ? `${pickedAccount.label} 받은편지함` : '통합 받은편지함',
   );
   /** 지금 보는 메일함의 받은편지함 폴더 (계정을 골랐을 때) */
@@ -666,6 +676,7 @@
       };
     }
     if (all) return { allFolders: true, unreadOnly, search: all, limit: PAGE };
+    if (billView) return { allFolders: true, category: 'bill', unreadOnly, search: inSearch.trim(), limit: PAGE };
     return { accountId: picked, folderId: folder?.id ?? null, unreadOnly, search: inSearch.trim(), category: folder ? null : category, limit: PAGE };
   }
 
@@ -701,6 +712,7 @@
     folder = inFolder;
     person = null;
     snoozedView = false;
+    billView = false;
     smart = null;
     search = '';
     inSearch = '';
@@ -835,7 +847,7 @@
 <header class="topbar">
   <span class="brand">PJT Email</span>
   {#if accounts.length}
-    <input class="input search" type="search" placeholder="전체 검색 (모든 계정·모든 폴더)" aria-label="전체 검색" bind:value={search} oninput={() => { person = null; snoozedView = false; smart = null; view = 'mail'; onSearch(); }} onkeydown={(e) => e.key === 'Enter' && aiReady && void askSearch()} />
+    <input class="input search" type="search" placeholder="전체 검색 (모든 계정·모든 폴더)" aria-label="전체 검색" bind:value={search} oninput={() => { person = null; snoozedView = false; billView = false; smart = null; view = 'mail'; onSearch(); }} onkeydown={(e) => e.key === 'Enter' && aiReady && void askSearch()} />
     {#if aiReady && search.trim() && !smart}
       <button class="btn btn-text" disabled={asking} title="검색 말을 AI가 기간·분류·첨부 같은 조건으로 바꿉니다. AI로 가는 것은 이 한 줄뿐이고 메일은 가지 않습니다. (Enter)" onclick={askSearch}>{asking ? '바꾸는 중…' : 'AI로 찾기'}</button>
     {/if}
@@ -868,6 +880,12 @@
       <!-- svelte-ignore a11y_missing_attribute -->
       <a class:on={view === 'mail' && snoozedView} role="button" tabindex="0" onclick={showSnoozed} onkeydown={(e) => e.key === 'Enter' && showSnoozed()}>
         다시 볼 메일<span class="n">{snoozedCount || ''}</span>
+      </a>
+    {/if}
+    {#if accounts.length}
+      <!-- svelte-ignore a11y_missing_attribute -->
+      <a class:on={view === 'mail' && billView && !search.trim() && !smart && !person} role="button" tabindex="0" title="세금계산서·청구서·결제 안내처럼 지출에 관한 메일" onclick={showBills} onkeydown={(e) => e.key === 'Enter' && showBills()}>
+        청구·결재
       </a>
     {/if}
     {#if outboxCount || view === 'outbox'}
@@ -958,6 +976,8 @@
           <h1>{title}</h1>
           {#if snoozedView}
             <span class="sub">정한 시각이 되면 받은편지함 맨 위에 다시 보입니다</span>
+          {:else if billView && !search.trim() && !smart && !person}
+            <span class="sub">세금계산서·청구서·결제 안내 등 지출에 관한 메일 · 모든 계정 · 모든 폴더</span>
           {:else if wide}
             <span class="sub">모든 계정 · 모든 폴더</span>
           {:else if accounts.length && !folder}
@@ -1045,7 +1065,7 @@
           </div>
         {:else if rows.length === 0}
           <div class="empty-note">
-            {smart ? '이 조건에 맞는 메일이 없습니다. 조건을 눌러 빼 보세요.' : snoozedView ? '미뤄 둔 메일이 없습니다.' : search.trim() || inSearch.trim() ? `"${search.trim() || inSearch.trim()}"(으)로 찾은 메일이 없습니다.` : person ? '이 사람의 메일이 없습니다.' : category && !folder ? `"${CATEGORY_NAME[category]}"(으)로 분류된 메일이 없습니다.` : unreadOnly ? '안 읽은 메일이 없습니다.' : folder ? '이 폴더에 메일이 없습니다. 처음에는 받아 오는 데 잠시 걸립니다.' : '메일이 없습니다. 처음에는 받아 오는 데 잠시 걸립니다.'}
+            {smart ? '이 조건에 맞는 메일이 없습니다. 조건을 눌러 빼 보세요.' : snoozedView ? '미뤄 둔 메일이 없습니다.' : billView && !search.trim() && !inSearch.trim() ? '"청구"로 분류된 메일이 없습니다. AI 분류를 켜 두면 세금계산서·청구서 메일이 여기에 모입니다.' : search.trim() || inSearch.trim() ? `"${search.trim() || inSearch.trim()}"(으)로 찾은 메일이 없습니다.` : person ? '이 사람의 메일이 없습니다.' : category && !folder ? `"${CATEGORY_NAME[category]}"(으)로 분류된 메일이 없습니다.` : unreadOnly ? '안 읽은 메일이 없습니다.' : folder ? '이 폴더에 메일이 없습니다. 처음에는 받아 오는 데 잠시 걸립니다.' : '메일이 없습니다. 처음에는 받아 오는 데 잠시 걸립니다.'}
           </div>
         {:else}
           {#each days as day (day.items[0].id)}
